@@ -1,0 +1,45 @@
+"""Runtime settings. The backend is local-only, so the host is a constant, not a setting."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+HOST = "127.0.0.1"
+PORT = 8000
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    """Folders used by the app; everything lives under one data folder that git ignores."""
+
+    data_dir: Path
+
+    @property
+    def db_path(self) -> Path:
+        """SQLite file holding all jobs and clips."""
+        return self.data_dir / "jobs.db"
+
+    @property
+    def temp_dir(self) -> Path:
+        """Scratch space for partial downloads; emptied on startup and after each clip."""
+        return self.data_dir / "temp"
+
+    @property
+    def output_dir(self) -> Path:
+        """Finished clips."""
+        return self.data_dir / "output"
+
+    @property
+    def models_dir(self) -> Path:
+        """Downloaded model files (for example Whisper)."""
+        return self.data_dir / "models"
+
+
+def load_settings() -> Settings:
+    """Read settings from the environment, defaulting to `<repo>/data`."""
+    override = os.environ.get("OWNCLIPPING_DATA_DIR")
+    return Settings(data_dir=Path(override) if override else _REPO_ROOT / "data")

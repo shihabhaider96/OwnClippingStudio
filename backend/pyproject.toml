@@ -1,0 +1,32 @@
+[project]
+name = "ownclipping-studio-backend"
+version = "0.1.0"
+description = "Local backend for OwnClipping Studio"
+requires-python = ">=3.12,<3.13"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "D", "SIM", "RUF"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D103"]
+"**/__init__.py" = ["D104"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["app", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Starlette's TestClient warns that httpx is deprecated in favour of httpx2. We deliberately stay
+# on the official httpx package; only this one warning is silenced.
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning",
+]

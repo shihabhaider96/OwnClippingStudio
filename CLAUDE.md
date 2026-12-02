@@ -181,7 +181,7 @@ live preview on the right; a step indicator (Source → Clips → Style → Resu
 
 | # | Task | Status |
 |---|---|---|
-| 1 | Project setup: frontend + backend skeleton, tool checks, one-command start | ⬜ |
+| 1 | Project setup: frontend + backend skeleton, tool checks, one-command start | ✅ |
 | 2 | Design system: tokens, all reusable components, Histoire stories | ⬜ |
 | 3 | Source step: link + file, metadata without download, preview | ⬜ |
 | 4 | Clip Settings: auto split, manual timeline, output formats, crop preview | ⬜ |
@@ -197,12 +197,27 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** None yet
-**Last completed task:** None
-**Overall state:** Project not started. Only CLAUDE.md exists.
+**Current task:** None (Task 2 is next)
+**Last completed task:** Task 1: Project setup (2026-12-02), plus follow-up fixes (2026-12-02)
+**Overall state:** Skeleton runs end to end. Frontend and backend lint, type-check, tests and build pass.
 
 ### What works now
-- Nothing yet.
+- `scripts/check-tools.ps1` (Python 3.12, Node, FFmpeg, ffprobe on PATH; yt-dlp is checked as a package in `backend/.venv`; winget hints) and
+  `scripts/start.ps1` (venv + deps, starts both servers, opens http://localhost:5173).
+- Frontend: Vue 3 + TS strict + Vite + Pinia + Vue Router + vue-i18n + Histoire + Vitest, ESLint/Prettier.
+  Vite proxies `/api` to 127.0.0.1:8000. Design tokens (light/dark) and 5 components
+  (AppShell, PrimaryButton, SecondaryButton, StepIndicator, EmptyState) with stories.
+  4 placeholder views with routing; step indicator, Back and the one primary button live in
+  `App.vue`; health store + BackendStatus in the top bar.
+- Backend: FastAPI on 127.0.0.1:8000, `GET /api/health` (ffmpeg/ffprobe/yt-dlp status), SQLite with
+  numbered migrations (`PRAGMA user_version`; `0001_create_jobs.sql` creates empty jobs and clips tables).
+- Data lives in `data/` (db, temp, output, models), git-ignored.
 
 ### Important notes for the next task
-- None yet.
+- Dev URL is http://localhost:5173 (port 80 needs admin rights on Windows).
+- Backend venv: `backend/.venv`; run `.venv\Scripts\ruff`, `mypy`, `pytest`. Use the official `httpx` (pinned) for TestClient; its one Starlette deprecation warning is silenced by a narrow `filterwarnings` entry in `pyproject.toml`. Never add look-alike packages (e.g. `httpx2`).
+- Task 2 adds the remaining Section 5 components; reuse the tokens, never raw values.
+- ffmpeg, ffprobe and Python 3.12 are installed on the dev PC; `/api/health` shows all three tools available.
+- There is only one yt-dlp: the Python package in `backend/.venv`. No `yt-dlp` command on PATH is needed.
+- Add DB changes as a new numbered migration; never edit a shipped one.
+- Histoire dark mode relies on the `.dark` class (set in `histoire.config.ts`).

@@ -1,0 +1,77 @@
+/* Design tokens: the only place where raw colors, spacing, radii and type sizes are defined.
+   Light is the default; dark applies via the OS setting or an explicit `dark` class
+   (Histoire toggles that class). An explicit `light` class wins over the OS setting. */
+:root {
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-muted: #eceef2;
+  --color-border: #d5d9e0;
+  --color-text: #1a1d23;
+  --color-text-muted: #4d5563;
+  --color-primary: #4338ca;
+  --color-primary-hover: #3730a3;
+  --color-on-primary: #ffffff;
+  --color-success: #15803d;
+  --color-danger: #b91c1c;
+  --color-focus: #4338ca;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-pill: 999px;
+
+  --font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-size-sm: 0.875rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.25rem;
+  --font-size-xl: 1.75rem;
+  --font-weight-regular: 400;
+  --font-weight-semibold: 600;
+
+  --size-control: 2.75rem;
+  --size-step-dot: 2rem;
+  --size-content-max: 72rem;
+  --border-width: 1px;
+  --focus-ring-width: 3px;
+  --focus-ring-offset: 2px;
+}
+
+:root.dark,
+.dark {
+  --color-bg: #12141a;
+  --color-surface: #1c1f27;
+  --color-surface-muted: #262a35;
+  --color-border: #373c4a;
+  --color-text: #eef0f5;
+  --color-text-muted: #b4bac8;
+  --color-primary: #a5b4fc;
+  --color-primary-hover: #c7d2fe;
+  --color-on-primary: #14162b;
+  --color-success: #4ade80;
+  --color-danger: #f87171;
+  --color-focus: #c7d2fe;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --color-bg: #12141a;
+    --color-surface: #1c1f27;
+    --color-surface-muted: #262a35;
+    --color-border: #373c4a;
+    --color-text: #eef0f5;
+    --color-text-muted: #b4bac8;
+    --color-primary: #a5b4fc;
+    --color-primary-hover: #c7d2fe;
+    --color-on-primary: #14162b;
+    --color-success: #4ade80;
+    --color-danger: #f87171;
+    --color-focus: #c7d2fe;
+  }
+}

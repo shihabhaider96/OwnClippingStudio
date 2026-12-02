@@ -1,0 +1,42 @@
+{
+  "app": {
+    "name": "OwnClipping Studio"
+  },
+  "steps": {
+    "label": "Progress",
+    "source": "Source",
+    "clips": "Clips",
+    "style": "Style",
+    "results": "Results",
+    "current": "current step",
+    "done": "done"
+  },
+  "actions": {
+    "back": "Back",
+    "continue": "Continue",
+    "startOver": "Start over"
+  },
+  "backend": {
+    "checking": "Checking backend…",
+    "connected": "Backend connected",
+    "unreachable": "Backend not reachable. Start the app with scripts/start.ps1.",
+    "toolsMissing": "Missing tools: {tools}. Run scripts/check-tools.ps1 for install steps."
+  },
+  "source": {
+    "title": "Choose a video",
+    "description": "Paste a link or pick a file. Link and file selection arrive in a later task.",
+    "permissionNote": "Only use videos you own or have permission to use."
+  },
+  "clipSettings": {
+    "title": "Clip settings",
+    "description": "Auto split, manual timeline and output format will be configured here."
+  },
+  "style": {
+    "title": "Style",
+    "description": "Intro and outro templates and captions will be configured here."
+  },
+  "results": {
+    "title": "Results",
+    "description": "Progress and finished clips will appear here."
+  }
+}
