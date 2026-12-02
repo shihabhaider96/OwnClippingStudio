@@ -1,0 +1,208 @@
+# CLAUDE.md: OwnClipping Studio (PC web app)
+
+> Read this file fully at the start of EVERY task. It explains what this project is, how it
+> must be built, and what is done so far. After EVERY task, update the "Project Status" section.
+
+---
+
+## 1. Your Role
+
+Act as a **senior full-stack engineer with ~20 years of experience** (Vue + Python + FFmpeg).
+- Plan first, then implement cleanly. Production quality, no hacks, no leftover TODOs.
+- Keep it simple. No over-engineering, no unnecessary libraries.
+- Never break existing features. Verify that everything builds, lints and passes tests.
+- If a requirement is unclear or conflicts with another rule, stop and ask.
+
+---
+
+## 2. What the App Does
+
+**OwnClipping Studio** is the PC version of the OwnClipping Android app. It runs **locally on
+the developer's own Windows PC** and is opened in the browser at `http://localhost`.
+
+The user gives a **video link** (YouTube or other sites supported by yt-dlp, including long
+videos of 1-3 hours and finished live streams) **or** a video file from the PC. The app turns
+it into short clips, exactly like the Android app:
+
+1. **Source**: paste a link (or pick a file). The app reads title, duration and thumbnail first,
+   WITHOUT downloading the whole video.
+2. **Clip Settings**: Auto Split (clip length chips 15/30/45/60/90s + Custom, clip count chips
+   2/5/10/15/20 + stepper + "Use all") or Manual (start/end on a timeline). Output format:
+   Original, Fit with blur (default vertical), Follow the person, Center crop, plus crop position.
+3. **Style** (optional): intro templates (Hook text, Title card, Zoom punch-in, Fade in), outro
+   templates (Follow for more, Part 2 teaser, Fade out), captions (auto with Whisper, editable,
+   style templates Classic / Bold pop / Word highlight / Boxed), optional .srt.
+4. **Processing + Results**: progress per clip, cancel, retry failed, play, download, delete,
+   "Open folder".
+
+### Storage rule (very important)
+The PC has limited disk space. **Never download the whole video when only parts are needed.**
+Download only the clip ranges (yt-dlp `--download-sections`, with a few seconds of padding for
+clean cuts). Delete temporary files as soon as a clip is done. Show free disk space and refuse
+to start a job that will not fit.
+
+### Hard limits
+- **Local only.** The backend listens on `127.0.0.1` only. No public hosting, no deployment,
+  no user accounts, no cloud services, no paid APIs.
+- **Free and open-source tools only** (FFmpeg, yt-dlp, faster-whisper, MediaPipe/OpenCV, etc.).
+- **No YouTube cookies or login.** Never ask for or store the user's account credentials.
+- Show a short, calm note on the Source screen: "Only use videos you own or have permission to
+  use." (YouTube's Terms of Service do not allow downloading in general.)
+
+---
+
+## 3. Tech Stack
+
+| Area | Choice |
+|---|---|
+| Frontend | Vue 3 (Composition API, `<script setup>`) + TypeScript + Vite |
+| State | Pinia (one store per feature = single source of truth) |
+| Routing | Vue Router |
+| UI texts | vue-i18n (`src/locales/en.json`), no hardcoded text |
+| Styling | Own design system: CSS variables for tokens + own components (no UI kit) |
+| Component previews | Histoire (every component has stories, light + dark) |
+| Frontend tests | Vitest + Vue Test Utils |
+| Backend | Python 3.12 + FastAPI + Uvicorn |
+| Live progress | Server-Sent Events (SSE) |
+| Jobs | One in-process job runner, jobs stored in SQLite (survive restart) |
+| Download | yt-dlp (Python package, kept up to date) |
+| Video processing | FFmpeg (filters for crop, blur, overlays; libass for captions) |
+| Face tracking | MediaPipe Face Detection (or OpenCV DNN), CPU |
+| Speech to text | faster-whisper (MIT), model `base` int8 on CPU, downloaded once on first use |
+| Backend tests | pytest |
+| Lint/format | ESLint + Prettier (frontend), Ruff + mypy (backend) |
+| IDE | VS Code (Android Studio does not support Vue well) |
+
+The PC is a 4-core Windows laptop without a strong GPU. Everything must run well on CPU.
+Use the latest stable versions, pinned (`package.json` lock file, `requirements.txt` / `uv.lock`).
+
+---
+
+## 4. Architecture
+
+### Folders
+```
+frontend/
+  src/
+    core/design-system/   tokens.css, components/ (all reusable UI), stories
+    core/api/             typed API client + SSE helper (the ONLY place that calls the backend)
+    core/utils/           time formatting, etc.
+    features/source/      store, view, components
+    features/clip-settings/
+    features/style/
+    features/results/
+    locales/en.json
+    router/
+backend/
+  app/
+    domain/               pure Python: models, rules, split math, validation, crop path,
+                          caption segmentation, template timing (NO FFmpeg/HTTP imports)
+    application/          use cases (one action each)
+    infrastructure/       yt-dlp, FFmpeg, whisper, face detection, SQLite, file storage
+    api/                  FastAPI routers + request/response schemas
+  tests/
+scripts/                  start.ps1 (one command to run everything), check-tools.ps1
+```
+Dependency direction: `api → application → domain ← infrastructure`. Domain stays pure and
+fully unit-tested. Port the domain rules from the Android app's ideas (split math, validation,
+smoothing, safe area, part numbering, caption segmentation), do not invent new behaviour.
+
+### Single Source of Truth
+- Backend: the job table in SQLite is the truth for every job and clip state.
+- Frontend: each feature has one Pinia store. Components only read state and emit events.
+  Views connect stores to presentational components (props in, events out).
+- Progress comes only from the SSE stream, throttled to max ~2 updates/second.
+
+---
+
+## 5. Code Rules (Non-Negotiable)
+
+1. **No hardcoded UI text.** Every text in `locales/en.json`, with pluralization for counts.
+2. **No hardcoded colors, spacing, radius, font sizes.** Only CSS variables from `tokens.css`
+   (light + dark theme). Components never use raw hex values or px font sizes.
+3. **Every component has Histoire stories** with its states (default, disabled, loading, error),
+   in light and dark.
+4. **Every function has a comment**: JSDoc/TSDoc in TypeScript, docstrings in Python. Explain
+   *why* when the logic is not obvious.
+5. **Reusable components only.** Screens never style buttons/cards/inputs inline. Required base
+   set: PrimaryButton, SecondaryButton, TextButton, IconButton, AppCard, SectionHeader,
+   TextField, TimeInput (h:mm:ss), ChipSelector, SegmentedSelector, OptionCard, NumberStepper,
+   ProgressCard, EmptyState, ErrorState, LoadingState, InfoHint, ConfirmDialog, VideoThumbnail,
+   ClipListItem, TimelineRange, AppShell (top bar + content + bottom action bar).
+6. **One primary button per screen**, in the same place on every screen.
+7. Small focused files. Typed everything (TypeScript strict, Python type hints + mypy).
+8. Errors are handled, never swallowed. Friendly messages that say what went wrong and how to fix it.
+9. No warnings, no unused code, no commented-out code.
+10. Accessibility: keyboard navigation, visible focus, labels, WCAG AA contrast.
+
+## 6. UX Rules
+Same as the Android app: the user understands each screen in 5 seconds; smart defaults so the
+main button works at once; one-line helper under every option; Hick's, Fitts's, Jakob's,
+Von Restorff, Goal-Gradient and Peak-End laws. Desktop layout: settings on the left, a large
+live preview on the right; a step indicator (Source → Clips → Style → Results) at the top.
+
+## 7. Performance Rules
+- All heavy work (yt-dlp, FFmpeg, whisper, face detection) runs in the job runner, never in a
+  request handler. One heavy job at a time; FFmpeg and whisper limited to (CPU cores - 1) threads
+  and started at below-normal priority so the PC stays usable.
+- Throttle progress events (max ~2/s). The UI only re-renders the changed parts.
+- Temporary files in one temp folder, cleaned up after each clip and on startup.
+
+---
+
+## 8. Workflow Rules for Every Task
+
+1. Read this CLAUDE.md and `REFERENCE_EXPLANATION.md` first.
+2. Work only on the git branch **`shihabb`**. Do not commit or push; the developer does that.
+3. Do only the task you were given.
+4. Before finishing: frontend `npm run lint`, `npm run type-check`, `npm run test`,
+   `npm run build`; backend `ruff`, `mypy`, `pytest`. All must pass.
+5. Self-review against Sections 5, 6 and 7.
+6. Write the task report at the TOP of `REFERENCE_EXPLANATION.md` (format below).
+7. Update "Project Status" and the roadmap in this file.
+8. In chat, give only a short summary.
+
+### Report format
+```
+## Task <n>: <title>  (<date>)
+### Summary
+### What was implemented
+### Files created
+### Files changed
+### Design decisions
+### How to test (step by step on the PC)
+### Known issues / limitations
+### Suggested commit message
+```
+
+---
+
+## 9. Roadmap
+
+| # | Task | Status |
+|---|---|---|
+| 1 | Project setup: frontend + backend skeleton, tool checks, one-command start | ⬜ |
+| 2 | Design system: tokens, all reusable components, Histoire stories | ⬜ |
+| 3 | Source step: link + file, metadata without download, preview | ⬜ |
+| 4 | Clip Settings: auto split, manual timeline, output formats, crop preview | ⬜ |
+| 5 | Processing engine: section download, FFmpeg framing, face tracking, jobs, progress | ⬜ |
+| 6 | Results: progress, play, download, delete, retry, open folder, cleanup | ⬜ |
+| 7 | Style: intro/outro templates with preview | ⬜ |
+| 8 | Captions: faster-whisper, editor, caption styles, .srt | ⬜ |
+| 9 | Polish + testing: edge cases, long videos, live streams, README | ⬜ |
+
+Status: ⬜ Not started · 🟡 In progress · ✅ Done
+
+---
+
+## 10. Project Status (update after every task)
+
+**Current task:** None yet
+**Last completed task:** None
+**Overall state:** Project not started. Only CLAUDE.md exists.
+
+### What works now
+- Nothing yet.
+
+### Important notes for the next task
+- None yet.
