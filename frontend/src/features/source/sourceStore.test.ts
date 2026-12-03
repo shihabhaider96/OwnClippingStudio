@@ -23,6 +23,10 @@ function makeSource(overrides: Partial<SourceInfo> = {}): SourceInfo {
     width: 1920,
     height: 1080,
     isVertical: false,
+    fileName: null,
+    fileSizeBytes: null,
+    folder: null,
+    filePath: null,
     ...overrides,
   }
 }
@@ -172,5 +176,70 @@ describe('sourceStore', () => {
     await store.updateReader()
     expect(store.error?.code).toBe('update_failed')
     expect(store.updatingYtDlp).toBe(false)
+  })
+
+  describe('only one source looks chosen', () => {
+    const file = makeSource({
+      id: 'f1',
+      kind: 'file',
+      url: null,
+      title: 'holiday',
+      fileName: 'holiday.mp4',
+    })
+
+    it('empties the link field when a file is chosen', async () => {
+      vi.spyOn(client, 'readLink').mockResolvedValue(makeSource())
+      vi.spyOn(client, 'pickLocalFile').mockResolvedValue(file)
+      const store = useSourceStore()
+      store.linkDraft = 'https://a.com/v'
+      await store.submitLink(store.linkDraft)
+      await store.pickFile()
+      expect(store.linkDraft).toBe('')
+      expect(store.source?.id).toBe('f1')
+    })
+
+    it('keeps the link field when the file dialog is cancelled', async () => {
+      vi.spyOn(client, 'readLink').mockResolvedValue(makeSource())
+      vi.spyOn(client, 'pickLocalFile').mockResolvedValue(null)
+      const store = useSourceStore()
+      store.linkDraft = 'https://a.com/v'
+      await store.submitLink(store.linkDraft)
+      await store.pickFile()
+      expect(store.linkDraft).toBe('https://a.com/v')
+      expect(store.source?.kind).toBe('link')
+    })
+
+    it('drops the old file as soon as a link is read, even when the link fails', async () => {
+      vi.spyOn(client, 'pickLocalFile').mockResolvedValue(file)
+      vi.spyOn(client, 'readLink').mockRejectedValue(new ApiError(404, 'x', 'unavailable'))
+      const store = useSourceStore()
+      await store.pickFile()
+      const pending = store.submitLink('https://a.com/v')
+      expect(store.source).toBeNull()
+      await pending
+      expect(store.source).toBeNull()
+      expect(store.error?.code).toBe('unavailable')
+    })
+
+    it('replaces the file by the link when it is read', async () => {
+      vi.spyOn(client, 'pickLocalFile').mockResolvedValue(file)
+      vi.spyOn(client, 'readLink').mockResolvedValue(makeSource())
+      const store = useSourceStore()
+      await store.pickFile()
+      await store.submitLink('https://a.com/v')
+      expect(store.source?.kind).toBe('link')
+    })
+
+    it('restores a file without filling the link field, and a link with it', async () => {
+      const fetchSource = vi.spyOn(client, 'fetchCurrentSource')
+      const store = useSourceStore()
+      fetchSource.mockResolvedValue(file)
+      store.linkDraft = 'old'
+      await store.restore()
+      expect(store.linkDraft).toBe('')
+      fetchSource.mockResolvedValue(makeSource())
+      await store.restore()
+      expect(store.linkDraft).toBe('https://a.com/v')
+    })
   })
 })

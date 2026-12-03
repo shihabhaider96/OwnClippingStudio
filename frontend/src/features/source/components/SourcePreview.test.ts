@@ -21,6 +21,10 @@ const base: SourceInfo = {
   width: 1920,
   height: 1080,
   isVertical: false,
+  fileName: null,
+  fileSizeBytes: null,
+  folder: null,
+  filePath: null,
 }
 
 /** Mounts the preview for a source. */

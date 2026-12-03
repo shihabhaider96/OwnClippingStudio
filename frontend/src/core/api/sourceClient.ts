@@ -25,6 +25,14 @@ export interface SourceInfo {
   height: number | null
   /** True for a phone video (taller than wide): the vertical output modes make no sense then. */
   isVertical: boolean
+  /** Local files only: the file name with its extension. */
+  fileName: string | null
+  /** Local files only: size in bytes. */
+  fileSizeBytes: number | null
+  /** Local files only: the folder the file is in. */
+  folder: string | null
+  /** Local files only: the full path (shown as a tooltip). */
+  filePath: string | null
 }
 
 /** Source as the backend sends it (snake_case). */
@@ -44,6 +52,10 @@ interface SourceDto {
   width: number | null
   height: number | null
   is_vertical: boolean
+  file_name: string | null
+  file_size_bytes: number | null
+  folder: string | null
+  file_path: string | null
 }
 
 /** Answer that holds an optional source (`null` = nothing chosen or the dialog was cancelled). */
@@ -69,6 +81,10 @@ function toSourceInfo(dto: SourceDto): SourceInfo {
     width: dto.width,
     height: dto.height,
     isVertical: dto.is_vertical,
+    fileName: dto.file_name,
+    fileSizeBytes: dto.file_size_bytes,
+    folder: dto.folder,
+    filePath: dto.file_path,
   }
 }
 

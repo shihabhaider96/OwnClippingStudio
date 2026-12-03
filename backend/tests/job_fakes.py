@@ -182,7 +182,14 @@ def make_engine(tmp_path: Path, db_path: Path) -> Engine:
 
 def make_runtime(engine: Engine, disk: FakeDisk | None = None) -> Runtime:
     """A runtime (worker + broker) around a test engine; its worker uses the engine's runner."""
-    return Runtime(engine.folders, JobWorker(engine.runner), EventBroker(), disk or FakeDisk())
+    return Runtime(
+        engine.folders,
+        JobWorker(engine.runner),
+        EventBroker(),
+        disk or FakeDisk(),
+        FakeThumbnails(),
+        FakeOpener(),
+    )
 
 
 def link_source(duration: float = 3600, title: str = "My Talk") -> Source:
@@ -235,3 +242,37 @@ def make_job(
             for n, (start, end) in enumerate(ranges, start=1)
         ],
     )
+
+
+class FakeThumbnails:
+    """Writes a tiny file as the picture and remembers what was asked."""
+
+    def __init__(self) -> None:
+        self.made: list[str] = []
+        self.asked: list[tuple[float, float]] = []
+        self.forgotten: list[str] = []
+        self.fail = False
+
+    def thumbnail(
+        self, key: str, video: Path, duration: float, first_fraction: float = 0.5
+    ) -> Path | None:
+        if self.fail:
+            return None
+        self.made.append(key)
+        self.asked.append((duration, first_fraction))
+        path = video.parent / f"{key}.thumb.jpg"
+        path.write_bytes(b"jpeg")
+        return path
+
+    def forget(self, key: str) -> None:
+        self.forgotten.append(key)
+
+
+class FakeOpener:
+    """Remembers which folder was opened instead of starting Explorer."""
+
+    def __init__(self) -> None:
+        self.opened: list[tuple[Path, Path | None]] = []
+
+    def open(self, folder: Path, select: Path | None = None) -> None:
+        self.opened.append((folder, select))

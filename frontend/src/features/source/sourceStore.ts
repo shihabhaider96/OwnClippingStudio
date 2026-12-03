@@ -98,7 +98,8 @@ export const useSourceStore = defineStore('source', () => {
     const id = begin('reading')
     try {
       const restored = await fetchCurrentSource()
-      if (restored?.url) linkDraft.value = restored.url
+      // The link field shows the link of a link source and stays empty for a file.
+      linkDraft.value = restored?.kind === 'link' ? (restored.url ?? '') : ''
       succeed(id, restored)
     } catch (caught) {
       fail(id, caught)
@@ -110,6 +111,9 @@ export const useSourceStore = defineStore('source', () => {
     const trimmed = text.trim()
     if (!trimmed) return
     const id = begin('reading')
+    // Only one source may look chosen: a file chosen before goes away as soon as a link is read
+    // (card and preview), even if the link then fails. A link chosen before stays until replaced.
+    if (source.value?.kind === 'file') source.value = null
     try {
       succeed(id, await readLink(trimmed))
     } catch (caught) {
@@ -121,7 +125,10 @@ export const useSourceStore = defineStore('source', () => {
   async function pickFile(): Promise<void> {
     const id = begin('picking')
     try {
-      succeed(id, await pickLocalFile())
+      const picked = await pickLocalFile()
+      // A chosen file replaces the link, so the link field is emptied (cancelling changes nothing).
+      if (picked) linkDraft.value = ''
+      succeed(id, picked)
     } catch (caught) {
       fail(id, caught)
     }

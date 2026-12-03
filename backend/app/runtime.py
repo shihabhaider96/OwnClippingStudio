@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.application.clip_pipeline import AcquireMedia, ClipPipeline, FindSpeaker, RenderClip
-from app.application.job_ports import DiskSpace, JobFolders
+from app.application.job_ports import DiskSpace, FolderOpener, JobFolders, ThumbnailMaker
 from app.application.job_runner import JobRunner
 from app.application.job_worker import JobWorker
 from app.config import Settings
@@ -13,6 +13,8 @@ from app.infrastructure.disk import ShutilDiskSpace
 from app.infrastructure.event_broker import EventBroker
 from app.infrastructure.face_finder import MediaPipeSubjectFinder
 from app.infrastructure.ffmpeg_render import FfmpegClipRenderer
+from app.infrastructure.ffmpeg_thumbnail import FfmpegThumbnailMaker
+from app.infrastructure.folder_opener import SystemFolderOpener
 from app.infrastructure.job_repository import SqliteJobRepository
 from app.infrastructure.media_probe import FfprobeMediaProbe
 from app.infrastructure.ytdlp_download import YtDlpProcessDownloader
@@ -26,6 +28,8 @@ class Runtime:
     worker: JobWorker
     broker: EventBroker
     disk: DiskSpace
+    thumbnails: ThumbnailMaker
+    opener: FolderOpener
 
 
 def build_runtime(settings: Settings) -> Runtime:
@@ -45,4 +49,11 @@ def build_runtime(settings: Settings) -> Runtime:
         ]
     )
     runner = JobRunner(SqliteJobRepository(settings.db_path), downloader, pipeline, folders, broker)
-    return Runtime(folders, JobWorker(runner), broker, ShutilDiskSpace())
+    return Runtime(
+        folders,
+        JobWorker(runner),
+        broker,
+        ShutilDiskSpace(),
+        FfmpegThumbnailMaker(settings.thumbnails_dir),
+        SystemFolderOpener(),
+    )

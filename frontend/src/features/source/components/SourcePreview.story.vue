@@ -19,6 +19,10 @@ const base: SourceInfo = {
   width: 1920,
   height: 1080,
   isVertical: false,
+  fileName: null,
+  fileSizeBytes: null,
+  folder: null,
+  filePath: null,
 }
 const otherSite: SourceInfo = { ...base, youtubeVideoId: null, extractor: 'Vimeo' }
 const file: SourceInfo = { ...base, kind: 'file', youtubeVideoId: null, url: null }

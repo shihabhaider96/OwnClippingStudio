@@ -39,7 +39,6 @@
     "picking": "Choose a video in the window that opened.",
     "chooseAnother": "Choose another video",
     "channel": "By {channel}",
-    "fromFile": "File on this PC",
     "durationLabel": "Length",
     "heights": "Up to {height}p",
     "live": {
@@ -109,7 +108,11 @@
         "title": "The app's backend is not running",
         "fix": "Start the app with scripts/start.ps1, then try again."
       }
-    }
+    },
+    "resolution": "{width}×{height}",
+    "resolutionLabel": "Resolution",
+    "sizeLabel": "Size",
+    "folderLabel": "Folder"
   },
   "clipSettings": {
     "title": "Clip settings",
@@ -255,36 +258,90 @@
     "title": "Results",
     "description": "Your clips are made one after another. This can take a few minutes.",
     "empty": {
-      "title": "No clips yet",
-      "description": "Go back to Clips, choose how to cut the video and press Create."
+      "title": "No clips here",
+      "description": "Make clips from your video and they will show up here, ready to play."
     },
     "loadFailed": "The progress could not be read. The clips keep being made; this page will update when it is back.",
-    "overall": {
-      "running": "Making your clips",
-      "queued": "Waiting to start",
-      "done": "Your clips are ready",
-      "doneWithErrors": "Ready, but some clips failed",
-      "failed": "No clip could be made",
-      "cancelled": "Stopped"
+    "progress": {
+      "preparing": "Getting ready…",
+      "downloadingVideo": "Downloading the video…",
+      "downloading": "Downloading clip {current} of {total}…",
+      "finding": "Finding the speaker…",
+      "creating": "Creating clip {current} of {total}…",
+      "percent": "{percent}%",
+      "hint": "You can leave this page. The clips keep being made, and they are here when you come back."
     },
-    "status": {
+    "rowStatus": {
       "queued": "Waiting",
       "running": "Working",
       "done": "Done",
       "failed": "Failed",
-      "cancelled": "Stopped"
+      "cancelled": "Stopped",
+      "deleted": "Deleted"
     },
     "step": {
-      "downloading": "Downloading the video part",
+      "downloading": "Downloading",
       "finding_speaker": "Finding the speaker",
       "creating": "Creating the clip"
     },
-    "clip": "Clip {number}",
-    "clipOf": "Clip {current} of {count}",
-    "finished": "{done} of {count} clips finished",
+    "cancel": {
+      "button": "Cancel",
+      "title": "Stop creating clips?",
+      "message": "Clips that are already finished stay on your PC.",
+      "confirm": "Stop",
+      "keepGoing": "Keep going"
+    },
+    "ready": "Your {count} clip is ready! | Your {count} clips are ready!",
+    "partial": {
+      "title": "{ready} of {total} clips are ready",
+      "message": "{count} clip could not be made. Try it again, or keep the ones that worked. | {count} clips could not be made. Try them again, or keep the ones that worked."
+    },
     "saved": "Saved in {folder}",
-    "cancel": "Cancel",
-    "cancelling": "Stopping…",
+    "stopped": {
+      "title": "Stopped",
+      "message": "Clips that were already finished are safe on your PC. You can make new clips from the same video."
+    },
+    "failedAll": {
+      "title": "No clips could be made"
+    },
+    "allDeleted": {
+      "title": "All clips were deleted",
+      "message": "Make more clips from the same video whenever you like."
+    },
+    "clip": "Clip {number}",
+    "card": {
+      "play": "Play clip {number}",
+      "download": "Download",
+      "openFolder": "Open folder",
+      "delete": "Delete",
+      "retry": "Try again",
+      "missing": "The file was moved or deleted. Make this clip again on the Clips step."
+    },
+    "retryAll": "Try failed clips again",
+    "deleteDialog": {
+      "title": "Delete this clip?",
+      "message": "The file is removed from your PC. This cannot be undone.",
+      "confirm": "Delete clip",
+      "cancel": "Keep it"
+    },
+    "player": {
+      "close": "Close player"
+    },
+    "storage": "Storage: {free} free on this drive. Clips made today use {used}.",
+    "primary": {
+      "openFolder": "Open folder"
+    },
+    "makeMore": "Make more clips",
+    "actionErrors": {
+      "title": "That did not work.",
+      "job_running": "Another job is still running. Wait for it to finish.",
+      "nothing_to_retry": "There is no failed clip to try again.",
+      "clip_not_ready": "This clip is not available any more.",
+      "clip_not_found": "This clip does not exist.",
+      "job_not_found": "This job does not exist any more. Make new clips.",
+      "unknown": "Something went wrong. Try again.",
+      "backend_unreachable": "The app's backend is not running. Start the app with scripts/start.ps1."
+    },
     "clipErrors": {
       "unavailable": "The video part could not be downloaded. It may be private or removed.",
       "no_internet": "No internet connection.",

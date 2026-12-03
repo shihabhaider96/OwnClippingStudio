@@ -79,7 +79,7 @@ class _RunState:
         self.job = job
         self.cancel = cancel
         self.throttle = throttle
-        self.finished = sum(1 for clip in job.clips if clip.status is ClipStatus.DONE)
+        self.finished = sum(1 for clip in job.clips if clip.status.is_made)
         self.prepared: float | None = None
         self.uses_speaker = job.settings.output_mode is OutputMode.FOLLOW_PERSON
 
@@ -112,7 +112,7 @@ class JobRunner:
         try:
             full_media = self._prepare_media(state)
             for clip in job.clips:
-                if clip.status is ClipStatus.DONE:
+                if clip.status.is_made:
                     continue
                 cancel.raise_if_cancelled()
                 self._run_clip(state, clip, full_media)
@@ -218,7 +218,7 @@ class JobRunner:
     def _finish(self, state: _RunState) -> None:
         """Done when at least one clip was made; failed when none was."""
         job = state.job
-        any_done = any(clip.status is ClipStatus.DONE for clip in job.clips)
+        any_done = any(clip.status.is_made for clip in job.clips)
         status = JobStatus.DONE if any_done else JobStatus.FAILED
         self._set_job(job, status, None, None if any_done else "all_clips_failed")
         self._emit(state, None, None, None, force=True)
@@ -238,7 +238,7 @@ class JobRunner:
         """The media could not be prepared: every unfinished clip fails with the same reason."""
         job = state.job
         for clip in job.clips:
-            if clip.status is not ClipStatus.DONE:
+            if not clip.status.is_made:
                 clip.status = ClipStatus.FAILED
                 clip.step = None
                 clip.error = error.code

@@ -2,6 +2,168 @@
 
 Task reports, newest first.
 
+## Fix: safety rule, Source screen and thumbnails  (2026-12-03)
+
+### Summary
+Four fixes after testing on the PC. (1) The safety rule for real tests is now in CLAUDE.md Section 8.
+(2) The Source screen shows only one chosen source: picking a file empties the link field and reading a link
+drops a file chosen before (card and preview). (3) A local file gets a real thumbnail (one FFmpeg frame about
+10% in, remembered on disk) and its card shows the file name with extension, resolution, size and folder, with
+the full path as a tooltip. (4) Clip thumbnails on Results no longer use a fixed frame at 1 s: the middle of
+the clip is tried first and an almost-black frame is skipped. Checks: backend ruff, ruff format, mypy, pytest
+(302) pass; frontend lint, type-check, test (369), build and story build (43 stories, 138 variants) pass.
+
+### What was implemented
+- **Safety rule** (CLAUDE.md Section 8): real tests never touch the developer's running app (port 8000), the real
+  `jobs.db` or `Videos\OwnClipping`; use another port (e.g. 8765), `OWNCLIPPING_DATA_DIR` and
+  `OWNCLIPPING_OUTPUT_DIR` in temp folders, and delete them afterwards. This round's real checks followed it:
+  test backend on port 8765 with temp folders, both removed afterwards; port 8000 was not touched.
+- **Source screen**: `sourceStore` empties `linkDraft` when a file is chosen (not when the dialog is cancelled),
+  drops a file source when a link read starts, and on restore fills the link field only for a link source.
+  `SourceCard` shows, for a file: name with extension (heading), `Resolution 1920×1080`, `Size`, the duration and
+  `Folder`, with the full path as tooltip on the name and the folder line. New fields come from the backend:
+  `file_name`, `file_size_bytes`, `folder`, `file_path`.
+- **Local file thumbnail**: `GET /api/source/file/thumbnail` (one frame about 10% in, cached in
+  `data/thumbnails`); `thumbnail_url` of a file source points to it with `?v=<source id>`, so a new file never
+  shows an old picture. A link source keeps its YouTube thumbnail.
+- **Better frame choice** (`ffmpeg_thumbnail.py`): `candidate_seconds` gives the preferred moment first (clip:
+  50%, file: 10%) then 50/25/75/10/90%; each is checked with one tiny gray frame and the first with an average
+  brightness of at least 20/255 wins (if all are dark, the brightest one). The same code serves clips and files.
+
+### Files created
+`frontend/src/features/source/components/SourceCard.test.ts`.
+
+### Files changed
+Backend: `app/infrastructure/ffmpeg_thumbnail.py`, `app/application/job_ports.py` (`ThumbnailMaker` signature),
+`app/api/{source,jobs,schemas}.py`, `tests/{job_fakes,test_thumbnail,test_source_api,test_results_api}.py`.
+Frontend: `core/api/sourceClient.ts` (+test), `features/source/{sourceStore.ts,sourceStore.test.ts,SourceView.test.ts}`,
+`features/source/components/{SourceCard.vue,SourceCard.story.vue}`, fixtures in other tests/stories that build a
+`SourceInfo`, `locales/en.json` (`source.resolution`, `resolutionLabel`, `sizeLabel`, `folderLabel`; `fromFile`
+removed). Docs: `CLAUDE.md`, this file.
+
+### Design decisions
+- The source's file details are read from the disk when the response is built (like clip sizes), so a moved
+  or grown file is shown as it is now; the domain stays unchanged.
+- A link that was chosen before stays when the next link fails (as before); only a *file* is dropped when a link
+  is read, because that is the case where two sources looked chosen.
+- A frame is called "almost black" below 20 of 255 average brightness; a video that is dark everywhere still gets
+  its brightest candidate instead of no picture.
+
+### How to test (step by step on the PC)
+1. `scripts\start.ps1`. Source: paste a link, press Enter, then press "Use a file from my PC" and choose a video:
+   the link field empties, the card shows the file's picture, `name.ext`, Resolution, Size, Length and Folder;
+   hover the name or the folder to see the full path. Cancel the dialog once: nothing changes.
+2. Paste a link again: the file card and its preview go away at once and the link card replaces them.
+3. Make clips from a video that starts with a dark intro: the card pictures on Results show the middle of each
+   clip, not a black frame.
+
+### Known issues / limitations
+- Old pictures in `data/thumbnails` are not deleted when another source is chosen (a few KB each; safe to delete
+  the folder).
+- The picture of a local file is made when it is first requested, so the very first card may show the
+  placeholder for a moment.
+
+### Suggested commit message
+fix: one chosen source on the Source step, local file thumbnail and details, brighter clip thumbnails
+
+## Task 6: Results screen  (2026-12-03)
+
+### Summary
+The Results step now behaves like the Android app's Results screen, on the desktop. **While processing** it shows
+a ProgressCard (overall %, "Downloading clip 2 of 4…", "Finding the speaker…", "Creating clip 2 of 4…"), a calm
+hint, one row per clip with its own state, and a Cancel button that asks first ("Stop creating clips?").
+**When done** it shows a success banner ("Your 4 clips are ready!" + where they are saved), a grid of clips
+(thumbnail, number, duration, size) and a small Storage note (free disk space + size of today's clips). A click
+plays the clip in a modal player. Each clip has Download, Open folder and Delete (with confirm); a failed clip
+has Try again (and there is "Try failed clips again"). The ONE primary button is **Open folder**; the secondary
+button is **Make more clips** (back to Clip Settings, same video and settings kept). Reloading the page or
+restarting the backend keeps everything because the job table in SQLite and the files on disk are the truth.
+Checks: backend ruff, ruff format, mypy, pytest (294) pass; frontend lint, type-check, test (358), build and
+story build (43 stories, 138 variants) pass.
+
+### What was implemented
+- **Backend**
+  - `GET /api/jobs/{id}/clips/{n}/file` streams a finished clip with range requests (the player can seek);
+    `?download=true` makes the browser save it. Only files inside the output folder are ever served.
+  - `GET /api/jobs/{id}/clips/{n}/thumbnail`: one FFmpeg frame (270 px wide, 1 s in), cached in `data/thumbnails`,
+    made again when the clip is newer; 404 when it cannot be made (the card shows a placeholder).
+  - `DELETE /api/jobs/{id}/clips/{n}`: deletes the file (only inside the output folder) and marks the clip
+    `deleted`; the row stays so clip numbers never change, and a retry never makes a deleted clip again.
+  - `POST /api/jobs/{id}/clips/{n}/retry` and `POST /api/jobs/{id}/retry`: failed clips go back to the queue and the
+    same worker runs the job again; finished clips are skipped. Refused with `job_running` while any job works.
+  - `POST /api/jobs/{id}/open-folder[?position=n]`: opens Explorer on the output folder, with the clip highlighted.
+  - `GET /api/storage`: free bytes on the output drive, bytes and count of today's finished clips (local midnight).
+  - Clips now report `size_bytes` and `file_missing` (the file was removed outside the app).
+  - Domain: `ClipStatus.DELETED` and `ClipStatus.is_made` (done or deleted); new error codes `clip_not_found`,
+    `clip_not_ready`, `nothing_to_retry`. Use cases in `application/result_use_cases.py`.
+- **Frontend**
+  - New design-system components, each with stories (light + dark) and tests: `SuccessBanner`, `ClipCard`,
+    `VideoPlayerDialog` (+ `VideoPlayerPanel`, drawn inline in stories because a native modal uses the top layer).
+  - `ResultsView` rewritten; `jobStore` got `readyClips`, `failedClips`, `storage`, `removeClip`, `retry`,
+    `showFolder`, `actionError`; `jobClient` got the new calls; `StepScreen` got `stay` (the primary button is an
+    action, not navigation) and a `secondary` slot; fixtures for tests and stories in `resultsFixtures.ts`.
+
+### Files created
+Backend: `app/application/result_use_cases.py`, `app/infrastructure/ffmpeg_thumbnail.py`,
+`app/infrastructure/folder_opener.py`, `tests/test_results_api.py`, `tests/test_thumbnail.py`.
+Frontend: `core/design-system/components/{SuccessBanner,ClipCard,VideoPlayerDialog,VideoPlayerPanel}.vue`
+with `.story.vue` and `.test.ts` (the panel is covered by the dialog files), `features/results/resultsFixtures.ts`,
+`features/results/story/ResultsScenario.vue`.
+
+### Files changed
+Backend: `app/domain/job.py`, `app/application/{job_ports,job_runner,job_use_cases}.py`,
+`app/infrastructure/job_repository.py` (`created_since`), `app/api/{jobs,schemas}.py`, `app/runtime.py`,
+`app/config.py` (`thumbnails_dir`), `app/main.py`, `tests/job_fakes.py`.
+Frontend: `core/api/jobClient.ts` (+test), `features/results/{ResultsView.vue,ResultsView.story.vue,ResultsView.test.ts,jobStore.ts,jobStore.test.ts}`,
+`features/shell/StepScreen.vue`, `core/design-system/tokens.css` (player width), `locales/en.json`, `App.test.ts`.
+Docs: `CLAUDE.md`, this file.
+
+### Design decisions
+- **Deleting keeps the row** (`deleted`) instead of removing it: "Clip 3" stays "Clip 3", the job stays valid
+  after a restart, and a later retry skips it.
+- **A missing file is reported, not hidden**: if a finished clip's file was removed by hand, the card says so
+  and offers no play or download button.
+- **Download uses the browser's own download** from an attachment address, so large files are streamed, not
+  loaded into memory. Play uses the same address inline with range support.
+- **Open folder runs on the backend** (it is the same PC) with `explorer /select,<file>`.
+- **Retry reuses the job**: the worker simply runs it again, the runner already skipped finished clips; the
+  overall percent starts at the share that is already finished.
+- **"Today"** means since local midnight; the Storage note counts only files that still exist.
+- **Calm hint** says the clips keep being made when the page is left (true here: the backend does the work).
+- **Style step**: "Create" still goes straight to Results; Task 7 puts Style back between them.
+
+### How to test (step by step on the PC)
+1. `scripts\start.ps1`, open http://localhost:5173, choose a video, Clips, press **Create N clips**.
+2. **While processing**: the card says "Downloading clip 1 of N…", then "Finding the speaker…" (Follow the person
+   only), then "Creating clip 1 of N…" with a growing %. Each row shows Waiting / its step / Done. Press **Cancel**:
+   a question appears; "Keep going" changes nothing, "Stop" ends the job and shows "Stopped" with the clips that
+   were finished. Reload the page while it runs: the progress comes back and keeps updating.
+3. **When done**: the banner says "Your N clips are ready!" and where they are saved; the Storage note shows free
+   space and today's clip size. Click a thumbnail: the clip plays in a window (seek works, Escape or Close ends it).
+4. **Download** saves the clip through the browser; **Open folder** (on a card) opens Explorer with that file
+   selected; **Delete** asks first, then the file disappears from `Videos\OwnClipping`, the card goes away and
+   the Storage numbers drop.
+5. **Primary "Open folder"** opens the output folder. **Make more clips** returns to Clips with the same video.
+6. **Retry**: to see a failure, turn the internet off and make clips from a link; the cards show "No internet
+   connection." Turn it on and press **Try again** (one clip) or **Try failed clips again**.
+7. **Restart**: close the backend window and start the app again, open Results: the same clips, sizes and
+   thumbnails are there. Delete a clip's file in Explorer and reload: that card says the file was moved or deleted.
+
+### Known issues / limitations
+- Only the latest job is shown; there is no history of older jobs yet.
+- "Make more clips" makes the same clips again if the settings are not changed; names get " (2)" so nothing
+  is overwritten.
+- The thumbnail is one frame at 1 s; a clip that starts with a black frame there looks dark.
+- Opening Explorer, the browser's Save dialog and playback in a real browser were not run by an automated test;
+  they are covered by unit tests with fakes and by the manual steps above. I checked the real backend for range
+  reads, thumbnail, storage and delete with a real job.
+- While testing I accidentally reached the backend you had running on port 8000 (old code) with my test script:
+  it created a job there that replaced your current video and clip settings, and wrote two test clips to your
+  `Videos\OwnClipping` folder (I deleted those two files; the job row is still in your `jobs.db`).
+
+### Suggested commit message
+feat: results screen with progress, clip grid, player, download, delete, retry and storage note
+
 ## Task 5: Processing engine and start of a job  (2026-12-03)
 
 ### Summary

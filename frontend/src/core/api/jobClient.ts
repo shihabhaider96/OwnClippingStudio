@@ -4,7 +4,7 @@ import { requestJson } from './client'
 /** State of a whole job. */
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 /** State of one clip. */
-export type ClipStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+export type ClipStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'deleted'
 /** What the engine is doing right now. */
 export type JobStep = 'downloading' | 'finding_speaker' | 'creating'
 /** How the video is fetched for this job. */
@@ -36,6 +36,10 @@ export interface JobClip {
   outputPath: string | null
   /** Stable error code when the clip failed. */
   error: string | null
+  /** Size of the finished file in bytes, or `null` when there is none. */
+  sizeBytes: number | null
+  /** True when the clip is finished but its file is no longer on the PC. */
+  fileMissing: boolean
 }
 
 /** A job with its clips. */
@@ -78,6 +82,8 @@ interface ClipDto {
   progress: number
   output_path: string | null
   error: string | null
+  size_bytes: number | null
+  file_missing: boolean
 }
 
 /** A job as the backend sends it. */
@@ -128,6 +134,8 @@ function jobFromDto(dto: JobDto): JobData {
       progress: clip.progress,
       outputPath: clip.output_path,
       error: clip.error,
+      sizeBytes: clip.size_bytes,
+      fileMissing: clip.file_missing,
     })),
   }
 }
@@ -151,6 +159,68 @@ export async function fetchJob(jobId: string): Promise<JobData> {
 /** Stops a job: the running step is killed and its temporary files are deleted. */
 export async function cancelJob(jobId: string): Promise<JobData> {
   return jobFromDto(await requestJson<JobDto>('POST', `/api/jobs/${jobId}/cancel`))
+}
+
+/** Deletes a finished clip's file from the PC. The clip keeps its number (it shows as deleted). */
+export async function deleteClip(jobId: string, position: number): Promise<JobData> {
+  return jobFromDto(await requestJson<JobDto>('DELETE', `/api/jobs/${jobId}/clips/${position}`))
+}
+
+/**
+ * Makes failed clips again.
+ * @param jobId the job
+ * @param position one clip number, or `undefined` for every failed clip
+ */
+export async function retryClips(jobId: string, position?: number): Promise<JobData> {
+  const path =
+    position === undefined
+      ? `/api/jobs/${jobId}/retry`
+      : `/api/jobs/${jobId}/clips/${position}/retry`
+  return jobFromDto(await requestJson<JobDto>('POST', path))
+}
+
+/**
+ * Shows the output folder in Explorer on the PC that runs the backend.
+ * @param jobId the job
+ * @param position a clip to highlight, or `undefined` for the folder only
+ */
+export async function openFolder(jobId: string, position?: number): Promise<void> {
+  const query = position === undefined ? '' : `?position=${position}`
+  await requestJson<void>('POST', `/api/jobs/${jobId}/open-folder${query}`)
+}
+
+/** The numbers of the "Storage" note. */
+export interface StorageData {
+  freeBytes: number
+  todayBytes: number
+  todayClips: number
+  outputDir: string
+}
+
+/** Reads free disk space and the size of the clips made today. */
+export async function fetchStorage(): Promise<StorageData> {
+  const answer = await requestJson<{
+    free_bytes: number
+    today_bytes: number
+    today_clips: number
+    output_dir: string
+  }>('GET', '/api/storage')
+  return {
+    freeBytes: answer.free_bytes,
+    todayBytes: answer.today_bytes,
+    todayClips: answer.today_clips,
+    outputDir: answer.output_dir,
+  }
+}
+
+/** Address of a finished clip's video; `download` makes the browser save it instead of playing. */
+export function clipFileUrl(jobId: string, position: number, download = false): string {
+  return `/api/jobs/${jobId}/clips/${position}/file${download ? '?download=true' : ''}`
+}
+
+/** Address of a finished clip's small picture. */
+export function clipThumbnailUrl(jobId: string, position: number): string {
+  return `/api/jobs/${jobId}/clips/${position}/thumbnail`
 }
 
 /** Reads the settings of the whole app. */

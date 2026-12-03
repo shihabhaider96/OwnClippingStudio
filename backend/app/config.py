@@ -43,6 +43,11 @@ class Settings:
         return self.data_dir / "cache"
 
     @property
+    def thumbnails_dir(self) -> Path:
+        """Small pictures of finished clips (made on demand, safe to delete)."""
+        return self.data_dir / "thumbnails"
+
+    @property
     def models_dir(self) -> Path:
         """Downloaded model files (for example Whisper)."""
         return self.data_dir / "models"

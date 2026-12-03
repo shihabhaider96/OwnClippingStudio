@@ -25,6 +25,10 @@ const video: SourceInfo = {
   width: 1920,
   height: 1080,
   isVertical: false,
+  fileName: null,
+  fileSizeBytes: null,
+  folder: null,
+  filePath: null,
 }
 
 /** Mounts the Source screen with real stores, router and texts. */
@@ -130,13 +134,21 @@ describe('SourceView', () => {
       url: null,
       channel: null,
       title: 'holiday',
+      fileName: 'holiday.mp4',
+      fileSizeBytes: 2048,
+      folder: 'D:/Videos',
+      filePath: 'D:/Videos/holiday.mp4',
     })
     const wrapper = await mountView()
+    wrapper.find('input').element.value = 'https://old.example/v'
+    await wrapper.find('input').trigger('input')
     const button = wrapper.findAll('button').find((b) => b.text() === 'Use a file from my PC')
     await button?.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('holiday')
-    expect(wrapper.text()).toContain('File on this PC')
+    expect(wrapper.text()).toContain('holiday.mp4')
+    expect(wrapper.text()).toContain('Folder D:/Videos')
+    expect(wrapper.text()).toContain('Size 2 KB')
+    expect(wrapper.find<HTMLInputElement>('input').element.value).toBe('')
     expect(wrapper.find('video').exists()).toBe(true)
   })
 

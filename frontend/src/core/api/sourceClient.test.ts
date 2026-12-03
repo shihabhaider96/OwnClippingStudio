@@ -25,6 +25,10 @@ const dto = {
   width: 1920,
   height: 1080,
   is_vertical: false,
+  file_name: null,
+  file_size_bytes: null,
+  folder: null,
+  file_path: null,
 }
 
 describe('sourceClient', () => {
@@ -45,6 +49,31 @@ describe('sourceClient', () => {
       width: 1920,
       height: 1080,
       isVertical: false,
+      fileName: null,
+      fileSizeBytes: null,
+      folder: null,
+      filePath: null,
+    })
+  })
+
+  it('converts the file details of a local file', async () => {
+    stubFetch(200, {
+      source: {
+        ...dto,
+        kind: 'file',
+        thumbnail_url: '/api/source/file/thumbnail?v=a1',
+        file_name: 'holiday.mp4',
+        file_size_bytes: 123456,
+        folder: 'D:\\Videos',
+        file_path: 'D:\\Videos\\holiday.mp4',
+      },
+    })
+    expect(await pickLocalFile()).toMatchObject({
+      thumbnailUrl: '/api/source/file/thumbnail?v=a1',
+      fileName: 'holiday.mp4',
+      fileSizeBytes: 123456,
+      folder: 'D:\\Videos',
+      filePath: 'D:\\Videos\\holiday.mp4',
     })
   })
 

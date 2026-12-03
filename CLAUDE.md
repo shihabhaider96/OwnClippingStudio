@@ -170,6 +170,14 @@ live preview on the right; a step indicator (Source → Clips → Style → Resu
 7. Update "Project Status" and the roadmap in this file.
 8. In chat, give only a short summary.
 
+### Safety rule for real tests (non-negotiable)
+When you run the real backend or real jobs (yt-dlp, FFmpeg) for testing, **NEVER use the developer's
+running app.** Port 8000 in use means it is the developer's app: leave it alone, never send requests to
+it. Instead start a test backend on another port (for example 8765) with a separate temporary data folder
+(`OWNCLIPPING_DATA_DIR`) and a temporary output folder (`OWNCLIPPING_OUTPUT_DIR`), and delete both and stop
+that server afterwards. Never write to the real `Videos\OwnClipping` folder or to the real `jobs.db`.
+Automated tests use fakes and temporary folders only.
+
 ### Report format
 ```
 ## Task <n>: <title>  (<date>)
@@ -194,7 +202,7 @@ live preview on the right; a step indicator (Source → Clips → Style → Resu
 | 3 | Source step: link + file, metadata without download, preview | ✅ |
 | 4 | Clip Settings: auto split, manual timeline, output formats, crop preview | ✅ |
 | 5 | Processing engine: section download, FFmpeg framing, face tracking, jobs, progress | ✅ |
-| 6 | Results: progress, play, download, delete, retry, open folder, cleanup | ⬜ |
+| 6 | Results: progress, play, download, delete, retry, open folder, cleanup | ✅ |
 | 7 | Style: intro/outro templates with preview | ⬜ |
 | 8 | Captions: faster-whisper, editor, caption styles, .srt | ⬜ |
 | 9 | Polish + testing: edge cases, long videos, live streams, README | ⬜ |
@@ -205,8 +213,8 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** None (Task 6 is next)
-**Last completed task:** Task 5: Processing engine and start of a job (2026-12-03).
+**Current task:** None (Task 7 is next)
+**Last completed task:** Task 6: Results screen (2026-12-03), plus a fix round (safety rule, local file card and thumbnail, smarter clip thumbnails).
 **Overall state:** Skeleton runs end to end. Frontend and backend lint, type-check, tests and build pass.
 
 ### What works now
@@ -245,10 +253,23 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
   CropPath/PlanCropPath/SubjectTracking/VerticalFraming/ClipFileNamer rules are in `domain/crop_path.py`,
   `vertical_framing.py`, `clip_naming.py`. Frontend: `core/api/jobClient.ts`, `features/results/jobStore.ts` + `ResultsView`
   (simple progress view), `features/app-settings`, `SwitchField`. "Create N clips" skips the Style step until Task 7.
+- Results (Task 6): `GET /api/jobs/{id}/clips/{n}/file[?download=true]` (range streaming, output folder only),
+  `.../thumbnail` (cached in `data/thumbnails`), `DELETE /api/jobs/{id}/clips/{n}` (clip row stays as `deleted`),
+  `POST .../clips/{n}/retry` and `POST /api/jobs/{id}/retry`, `POST /api/jobs/{id}/open-folder[?position=n]`,
+  `GET /api/storage`. Clips report `size_bytes` / `file_missing`. Use cases in `application/result_use_cases.py`.
+  Frontend: `ResultsView` (processing + done states), `jobStore` actions, `SuccessBanner`, `ClipCard`,
+  `VideoPlayerDialog`; `StepScreen` has `stay` and a `secondary` slot. Results' ONE primary button is "Open folder",
+  secondary "Make more clips". `ClipStatus.is_made` (done or deleted) is what the runner skips and counts.
+- Thumbnails: `FfmpegThumbnailMaker.thumbnail(key, video, duration, first_fraction)` tries the preferred moment
+  (clips: middle, local source files: 10%) and skips almost-black frames (tiny gray frame, mean < 20/255), then
+  tries 50/25/75/10/90%. A local file source reports `file_name`, `file_size_bytes`, `folder`, `file_path` and its
+  `thumbnail_url` is `/api/source/file/thumbnail?v=<source id>`. On the Source step only one source looks chosen:
+  choosing a file empties the link field, reading a link drops a file chosen before.
 - Automated WCAG AA check: `tokens.contrast.test.ts` reads `tokens.css` (light + dark) and asserts 4.5:1 text, 3:1 UI.
 - Data lives in `data/` (db, temp, output, models), git-ignored.
 
 ### Important notes for the next task
+- Real tests follow the Safety rule in Section 8 (own port such as 8765, temp data and output folders, clean up afterwards).
 - Pinned backend deps now include `mediapipe`, `numpy`, `opencv-contrib-python`. Real FFmpeg tests (`test_ffmpeg_render_real.py`) skip when ffmpeg is missing.
 - Tests that start the app pass `create_app(settings, runtime)` with fakes from `tests/job_fakes.py`; never run real yt-dlp/FFmpeg in unit tests.
 - Dev URL is http://localhost:5173 (port 80 needs admin rights on Windows).

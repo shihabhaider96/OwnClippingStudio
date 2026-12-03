@@ -107,6 +107,9 @@ class JobRepository(Protocol):
     def active(self) -> list[Job]:
         """Return the jobs that still have work to do, oldest first."""
 
+    def created_since(self, moment: str) -> list[Job]:
+        """Return the jobs created at or after `moment` (an ISO time in UTC), oldest first."""
+
     def set_job_state(
         self, job_id: str, status: JobStatus, step: JobStep | None, error: str | None
     ) -> None:
@@ -207,3 +210,25 @@ class JobFolders:
     temp: Path
     cache: Path
     output: Path
+
+
+class FolderOpener(Protocol):
+    """Shows a folder (or a file inside it) in the system file manager."""
+
+    def open(self, folder: Path, select: Path | None = None) -> None:
+        """Open `folder`; when `select` is given, highlight that file."""
+
+
+class ThumbnailMaker(Protocol):
+    """Makes (and remembers) a small picture of a finished clip."""
+
+    def thumbnail(
+        self, key: str, video: Path, duration: float, first_fraction: float = 0.5
+    ) -> Path | None:
+        """Return the picture of `video` (a frame that is not almost black), or `None`.
+
+        `duration` is the video length in seconds; `first_fraction` is the preferred moment.
+        """
+
+    def forget(self, key: str) -> None:
+        """Delete the remembered picture."""

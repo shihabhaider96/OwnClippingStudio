@@ -34,6 +34,8 @@ function makeJob(status: client.JobStatus, clipIndex: number | null = null): cli
       progress: 0,
       outputPath: null,
       error: null,
+      sizeBytes: null,
+      fileMissing: false,
     })),
   }
 }
@@ -132,5 +134,101 @@ describe('jobStore', () => {
     await store.loadLatest()
     expect(store.loadFailed).toBe(true)
     expect(store.job).toBeNull()
+  })
+
+  describe('results actions', () => {
+    const storage = { freeBytes: 100, todayBytes: 5, todayClips: 1, outputDir: 'D:/out' }
+
+    it('reads the storage note with the latest job and again when the job ends', async () => {
+      vi.spyOn(client, 'fetchLatestJob').mockResolvedValue(makeJob('running', 1))
+      const read = vi.spyOn(client, 'fetchStorage').mockResolvedValue(storage)
+      vi.spyOn(client, 'fetchJob').mockResolvedValue(makeJob('done'))
+      const store = useJobStore()
+      await store.loadLatest()
+      expect(store.storage).toEqual(storage)
+      push(makeJob('done').progress)
+      await flushPromises()
+      expect(read).toHaveBeenCalledTimes(2)
+    })
+
+    it('hides the storage note when it cannot be read', async () => {
+      vi.spyOn(client, 'fetchStorage').mockRejectedValue(new Error('down'))
+      const store = useJobStore()
+      await store.loadStorage()
+      expect(store.storage).toBeNull()
+    })
+
+    it('splits the clips into ready and failed ones', async () => {
+      const job = makeJob('done')
+      job.clips[0].status = 'done'
+      job.clips[1].status = 'failed'
+      vi.spyOn(client, 'fetchLatestJob').mockResolvedValue(job)
+      vi.spyOn(client, 'fetchStorage').mockResolvedValue(storage)
+      const store = useJobStore()
+      await store.loadLatest()
+      expect(store.readyClips.map((clip) => clip.position)).toEqual([1])
+      expect(store.failedClips.map((clip) => clip.position)).toEqual([2])
+    })
+
+    it('deletes a clip, keeps the answer and refreshes the storage numbers', async () => {
+      vi.spyOn(client, 'fetchLatestJob').mockResolvedValue(makeJob('done'))
+      const read = vi.spyOn(client, 'fetchStorage').mockResolvedValue(storage)
+      const remove = vi.spyOn(client, 'deleteClip').mockResolvedValue(makeJob('cancelled'))
+      const store = useJobStore()
+      await store.loadLatest()
+      expect(await store.removeClip(2)).toBe(true)
+      expect(remove).toHaveBeenCalledWith('j1', 2)
+      expect(store.job?.status).toBe('cancelled')
+      expect(read).toHaveBeenCalledTimes(2)
+    })
+
+    it('retries a clip and follows the job again', async () => {
+      vi.spyOn(client, 'fetchLatestJob').mockResolvedValue(makeJob('done'))
+      vi.spyOn(client, 'fetchStorage').mockResolvedValue(storage)
+      const retry = vi.spyOn(client, 'retryClips').mockResolvedValue(makeJob('queued'))
+      const store = useJobStore()
+      await store.loadLatest()
+      expect(client.followJob).not.toHaveBeenCalled()
+      expect(await store.retry(2)).toBe(true)
+      expect(retry).toHaveBeenCalledWith('j1', 2)
+      expect(store.isActive).toBe(true)
+      expect(client.followJob).toHaveBeenCalledOnce()
+    })
+
+    it('keeps the reason when an action fails and clears it on the next try', async () => {
+      vi.spyOn(client, 'fetchLatestJob').mockResolvedValue(makeJob('done'))
+      vi.spyOn(client, 'fetchStorage').mockResolvedValue(storage)
+      const retry = vi
+        .spyOn(client, 'retryClips')
+        .mockRejectedValueOnce(new ApiError(409, 'x', 'job_running'))
+        .mockResolvedValue(makeJob('queued'))
+      const store = useJobStore()
+      await store.loadLatest()
+      expect(await store.retry()).toBe(false)
+      expect(store.actionError).toBe('job_running')
+      expect(await store.retry()).toBe(true)
+      expect(store.actionError).toBeNull()
+      expect(retry).toHaveBeenCalledTimes(2)
+    })
+
+    it('opens the folder, with and without a clip', async () => {
+      vi.spyOn(client, 'fetchLatestJob').mockResolvedValue(makeJob('done'))
+      vi.spyOn(client, 'fetchStorage').mockResolvedValue(storage)
+      const open = vi.spyOn(client, 'openFolder').mockResolvedValue()
+      const store = useJobStore()
+      await store.loadLatest()
+      await store.showFolder()
+      await store.showFolder(2)
+      expect(open.mock.calls).toEqual([
+        ['j1', undefined],
+        ['j1', 2],
+      ])
+    })
+
+    it('does nothing without a job', async () => {
+      const store = useJobStore()
+      expect(await store.showFolder()).toBe(false)
+      expect(await store.removeClip(1)).toBe(false)
+    })
   })
 })

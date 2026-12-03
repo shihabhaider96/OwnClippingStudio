@@ -26,6 +26,10 @@ const video: sourceClient.SourceInfo = {
   width: 1920,
   height: 1080,
   isVertical: false,
+  fileName: null,
+  fileSizeBytes: null,
+  folder: null,
+  filePath: null,
 }
 
 /** What the backend answers when "Create" is pressed (already finished, so Start over is enabled). */
@@ -72,15 +76,16 @@ describe('App', () => {
   it('walks from the video to the results; "Create" starts the job and skips Style for now', async () => {
     vi.spyOn(jobClient, 'startJob').mockResolvedValue(finishedJob)
     vi.spyOn(jobClient, 'fetchAppSettings').mockResolvedValue({ keepDownloads: false })
+    vi.spyOn(jobClient, 'fetchStorage').mockRejectedValue(new Error('not needed here'))
     const { wrapper, router } = await mountAt('/source')
     for (const expected of ['/clips', '/results']) {
       await wrapper.find('.primary-button').trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.path).toBe(expected)
     }
-    expect(wrapper.find('.primary-button').text()).toBe('Start over')
-    await wrapper.find('.primary-button').trigger('click')
+    expect(wrapper.find('.primary-button').text()).toBe('Open folder')
+    await wrapper.find('.secondary-button').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/source')
+    expect(router.currentRoute.value.path).toBe('/clips')
   })
 })

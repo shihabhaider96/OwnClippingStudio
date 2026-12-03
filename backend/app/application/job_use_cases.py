@@ -37,7 +37,7 @@ _MAX_HEIGHT = 1080
 
 def snapshot_event(job: Job) -> ProgressEvent:
     """A progress event built from the stored state (sent first on a new stream)."""
-    finished = sum(1 for clip in job.clips if clip.status is ClipStatus.DONE)
+    finished = sum(1 for clip in job.clips if clip.status.is_made)
     running = next((clip for clip in job.clips if clip.status is ClipStatus.RUNNING), None)
     percent = (
         100.0

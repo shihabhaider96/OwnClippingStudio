@@ -26,6 +26,10 @@ function makeSource(seconds: number, overrides: Partial<SourceInfo> = {}): Sourc
     width: 1920,
     height: 1080,
     isVertical: false,
+    fileName: null,
+    fileSizeBytes: null,
+    folder: null,
+    filePath: null,
     ...overrides,
   }
 }

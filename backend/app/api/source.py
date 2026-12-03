@@ -17,6 +17,7 @@ from app.api.schemas import (
     SourceResponse,
     UpdateYtDlpResponse,
 )
+from app.application.job_ports import ThumbnailMaker
 from app.application.source_ports import (
     MediaProbe,
     MetadataReader,
@@ -107,7 +108,16 @@ def get_updater() -> YtDlpUpdater:
     return PipYtDlpUpdater()
 
 
+def get_thumbnails(request: Request) -> ThumbnailMaker:
+    """Makes the local file's picture; override in tests."""
+    thumbnails: ThumbnailMaker = request.app.state.runtime.thumbnails
+    return thumbnails
+
+
 RepositoryDep = Annotated[SourceRepository, Depends(get_repository)]
+
+# The picture of a local file is taken this far into the video (skips a black first frame).
+_FILE_THUMBNAIL_FRACTION = 0.10
 
 
 # The endpoints below are plain `def`, so FastAPI runs their blocking work (network, ffprobe,
@@ -174,6 +184,29 @@ def stream_file(repository: RepositoryDep) -> FileResponse:
     if not Path(source.file_path).is_file():
         raise SourceError(SourceErrorCode.FILE_NOT_FOUND, source.file_path)
     return FileResponse(source.file_path)
+
+
+@router.get("/file/thumbnail")
+def file_thumbnail(
+    repository: RepositoryDep,
+    thumbnails: Annotated[ThumbnailMaker, Depends(get_thumbnails)],
+) -> Response:
+    """One picture of the chosen local video (one FFmpeg frame, about 10% in, then remembered).
+
+    404 when there is no local source or no picture can be made; the card shows a placeholder.
+    """
+    source = repository.current()
+    if source is None or source.kind is not SourceKind.FILE or not source.file_path:
+        return Response(status_code=404)
+    path = Path(source.file_path)
+    if not path.is_file():
+        return Response(status_code=404)
+    picture = thumbnails.thumbnail(
+        f"source_{source.id}", path, source.duration_seconds or 0.0, _FILE_THUMBNAIL_FRACTION
+    )
+    if picture is None:
+        return Response(status_code=404)
+    return FileResponse(picture, media_type="image/jpeg")
 
 
 update_router = APIRouter(prefix="/tools", tags=["tools"])

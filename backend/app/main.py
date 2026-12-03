@@ -54,6 +54,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
     app.include_router(clip_settings.preview_router, prefix="/api")
     app.include_router(jobs.router, prefix="/api")
     app.include_router(jobs.settings_router, prefix="/api")
+    app.include_router(jobs.storage_router, prefix="/api")
     return app
 
 

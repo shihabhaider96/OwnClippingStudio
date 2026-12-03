@@ -111,6 +111,17 @@ class SqliteJobRepository:
         finally:
             connection.close()
 
+    def created_since(self, moment: str) -> list[Job]:
+        """Return the jobs created at or after `moment` (an ISO time in UTC), oldest first."""
+        connection = database.connect(self._db_path)
+        try:
+            rows = connection.execute(
+                "SELECT * FROM jobs WHERE created_at >= ? ORDER BY created_at, rowid", (moment,)
+            ).fetchall()
+            return [self._load(connection, row) for row in rows]
+        finally:
+            connection.close()
+
     def set_job_state(
         self, job_id: str, status: JobStatus, step: JobStep | None, error: str | None
     ) -> None:

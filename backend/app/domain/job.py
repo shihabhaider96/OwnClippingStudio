@@ -38,6 +38,12 @@ class ClipStatus(StrEnum):
     DONE = "done"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    DELETED = "deleted"
+
+    @property
+    def is_made(self) -> bool:
+        """True when the clip was made (a deleted clip was made too and must not be made again)."""
+        return self in (ClipStatus.DONE, ClipStatus.DELETED)
 
 
 class JobStep(StrEnum):
@@ -56,6 +62,9 @@ class JobErrorCode(StrEnum):
     JOB_RUNNING = "job_running"
     NOT_ENOUGH_SPACE = "not_enough_space"
     NOT_FOUND = "job_not_found"
+    CLIP_NOT_FOUND = "clip_not_found"
+    CLIP_NOT_READY = "clip_not_ready"
+    NOTHING_TO_RETRY = "nothing_to_retry"
 
 
 class JobError(Exception):

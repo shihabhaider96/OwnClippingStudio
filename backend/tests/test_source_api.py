@@ -13,6 +13,7 @@ from app.application.source_ports import MediaFileInfo
 from app.config import Settings
 from app.domain.source import SourceError, SourceErrorCode
 from app.main import create_app
+from tests.job_fakes import FakeThumbnails
 
 INFO = {
     "title": "Long lecture",
@@ -69,7 +70,12 @@ class Updater:
 @pytest.fixture
 def fakes() -> dict[str, Any]:
     """The fake ports used by the client fixture."""
-    return {"reader": Reader(), "picker": Picker(), "updater": Updater()}
+    return {
+        "reader": Reader(),
+        "picker": Picker(),
+        "updater": Updater(),
+        "thumbs": FakeThumbnails(),
+    }
 
 
 @pytest.fixture
@@ -80,6 +86,7 @@ def app(tmp_path: Path, fakes: dict[str, Any]) -> FastAPI:
     application.dependency_overrides[source_api.get_media_probe] = lambda: Probe()
     application.dependency_overrides[source_api.get_file_picker] = lambda: fakes["picker"]
     application.dependency_overrides[source_api.get_updater] = lambda: fakes["updater"]
+    application.dependency_overrides[source_api.get_thumbnails] = lambda: fakes["thumbs"]
     return application
 
 
@@ -151,10 +158,36 @@ def test_pick_file_registers_it_and_streams_only_that_file(
     fakes["picker"].path = str(video)
     body = client.post("/api/source/file/pick").json()["source"]
     assert (body["kind"], body["title"]) == ("file", "clip")
-    assert "file_path" not in body
+    assert body["file_name"] == "clip.mp4"
+    assert body["file_size_bytes"] == 10
+    assert body["folder"] == str(tmp_path)
+    assert body["file_path"] == str(video)
+    assert body["thumbnail_url"] == f"/api/source/file/thumbnail?v={body['id']}"
     streamed = client.get("/api/source/file", headers={"Range": "bytes=2-4"})
     assert streamed.status_code == 206
     assert streamed.content == b"234"
+
+
+def test_a_local_file_gets_a_picture_from_about_ten_percent_in(
+    client: TestClient, tmp_path: Path, fakes: dict[str, Any]
+) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"0123456789")
+    fakes["picker"].path = str(video)
+    body = client.post("/api/source/file/pick").json()["source"]
+    picture = client.get(body["thumbnail_url"])
+    assert picture.status_code == 200 and picture.headers["content-type"] == "image/jpeg"
+    assert fakes["thumbs"].made == [f"source_{body['id']}"]
+    assert fakes["thumbs"].asked == [(60.0, 0.10)]
+    fakes["thumbs"].fail = True
+    assert client.get(body["thumbnail_url"]).status_code == 404
+
+
+def test_a_link_has_no_local_picture_and_no_file_details(client: TestClient) -> None:
+    assert client.get("/api/source/file/thumbnail").status_code == 404
+    body = client.post("/api/source/link", json={"url": "https://a.com/v"}).json()
+    assert body["file_name"] is None and body["folder"] is None and body["file_path"] is None
+    assert client.get("/api/source/file/thumbnail").status_code == 404
 
 
 def test_cancelled_file_dialog_changes_nothing(client: TestClient) -> None:

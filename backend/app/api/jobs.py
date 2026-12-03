@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from app.api.schemas import (
     AppSettingsModel,
@@ -16,11 +16,20 @@ from app.api.schemas import (
     ErrorResponse,
     JobResponse,
     ProgressEventResponse,
+    StorageResponse,
 )
 from app.api.source import RepositoryDep, SettingsDep
 from app.application.job_ports import AppSettingsRepository, JobRepository
 from app.application.job_use_cases import CancelJob, GetJob, StartJob, snapshot_event
 from app.application.preview_ports import ClipSettingsRepository
+from app.application.result_use_cases import (
+    DeleteClip,
+    OpenFolder,
+    ReadStorage,
+    RetryClips,
+    clip_file,
+    find_clip,
+)
 from app.domain.job import JobError, JobErrorCode
 from app.infrastructure.clip_settings_repository import SqliteClipSettingsRepository
 from app.infrastructure.job_repository import SqliteAppSettingsRepository, SqliteJobRepository
@@ -28,6 +37,7 @@ from app.runtime import Runtime
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 settings_router = APIRouter(prefix="/app-settings", tags=["app-settings"])
+storage_router = APIRouter(prefix="/storage", tags=["storage"])
 
 _STATUS_BY_CODE: dict[JobErrorCode, int] = {
     JobErrorCode.NO_SOURCE: 409,
@@ -35,6 +45,9 @@ _STATUS_BY_CODE: dict[JobErrorCode, int] = {
     JobErrorCode.JOB_RUNNING: 409,
     JobErrorCode.NOT_ENOUGH_SPACE: 507,
     JobErrorCode.NOT_FOUND: 404,
+    JobErrorCode.CLIP_NOT_FOUND: 404,
+    JobErrorCode.CLIP_NOT_READY: 409,
+    JobErrorCode.NOTHING_TO_RETRY: 409,
 }
 _KEEP_ALIVE_SECONDS = 15
 
@@ -108,6 +121,79 @@ def cancel_job(job_id: str, jobs: JobsDep, runtime: RuntimeDep) -> JobResponse:
     """Stop the job: the running step is killed and its temporary files are deleted."""
     CancelJob(jobs, runtime.worker, runtime.broker).execute(job_id)
     return JobResponse.from_domain(GetJob(jobs).by_id(job_id), str(runtime.folders.output))
+
+
+@router.post("/{job_id}/retry", response_model=JobResponse)
+def retry_failed_clips(job_id: str, jobs: JobsDep, runtime: RuntimeDep) -> JobResponse:
+    """Make every failed clip of the job again."""
+    job = RetryClips(jobs, runtime.worker, runtime.broker).execute(job_id)
+    return JobResponse.from_domain(job, str(runtime.folders.output))
+
+
+@router.post("/{job_id}/clips/{position}/retry", response_model=JobResponse)
+def retry_clip(job_id: str, position: int, jobs: JobsDep, runtime: RuntimeDep) -> JobResponse:
+    """Make one failed clip again."""
+    job = RetryClips(jobs, runtime.worker, runtime.broker).execute(job_id, position)
+    return JobResponse.from_domain(job, str(runtime.folders.output))
+
+
+@router.delete("/{job_id}/clips/{position}", response_model=JobResponse)
+def delete_clip(job_id: str, position: int, jobs: JobsDep, runtime: RuntimeDep) -> JobResponse:
+    """Delete a finished clip's file from the PC."""
+    job = DeleteClip(jobs, runtime.folders, runtime.thumbnails).execute(job_id, position)
+    return JobResponse.from_domain(job, str(runtime.folders.output))
+
+
+@router.get("/{job_id}/clips/{position}/file")
+def read_clip_file(
+    job_id: str, position: int, jobs: JobsDep, runtime: RuntimeDep, download: bool = False
+) -> FileResponse:
+    """Stream a finished clip (range requests work, so the player can seek).
+
+    With `download=true` the browser saves it instead of playing it.
+    """
+    job = GetJob(jobs).by_id(job_id)
+    path = clip_file(job, position, runtime.folders)
+    return FileResponse(
+        path,
+        media_type="video/mp4",
+        filename=path.name,
+        content_disposition_type="attachment" if download else "inline",
+    )
+
+
+@router.get("/{job_id}/clips/{position}/thumbnail")
+def read_clip_thumbnail(job_id: str, position: int, jobs: JobsDep, runtime: RuntimeDep) -> Response:
+    """A small picture of a finished clip; 404 when it cannot be made (card shows a placeholder)."""
+    job = GetJob(jobs).by_id(job_id)
+    path = clip_file(job, position, runtime.folders)
+    clip = find_clip(job, position)
+    picture = runtime.thumbnails.thumbnail(
+        f"{job_id}_{clip.position}", path, float(clip.clip.end - clip.clip.start)
+    )
+    if picture is None:
+        return Response(status_code=404)
+    return FileResponse(picture, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+@router.post("/{job_id}/open-folder", status_code=204)
+def open_folder(
+    job_id: str, jobs: JobsDep, runtime: RuntimeDep, position: int | None = None
+) -> None:
+    """Show the output folder in Explorer; with `position` that clip is highlighted."""
+    OpenFolder(jobs, runtime.folders, runtime.opener).execute(job_id, position)
+
+
+@storage_router.get("", response_model=StorageResponse)
+def read_storage(jobs: JobsDep, runtime: RuntimeDep) -> StorageResponse:
+    """Free disk space and the size of the clips made today."""
+    info = ReadStorage(jobs, runtime.folders, runtime.disk).execute()
+    return StorageResponse(
+        free_bytes=info.free_bytes,
+        today_bytes=info.today_bytes,
+        today_clips=info.today_clips,
+        output_dir=str(runtime.folders.output),
+    )
 
 
 def _sse(event: ProgressEventResponse) -> str:

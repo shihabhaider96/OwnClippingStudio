@@ -19,8 +19,21 @@ const base: SourceInfo = {
   width: 1920,
   height: 1080,
   isVertical: false,
+  fileName: null,
+  fileSizeBytes: null,
+  folder: null,
+  filePath: null,
 }
-const file: SourceInfo = { ...base, kind: 'file', channel: null, title: 'holiday-2025' }
+const file: SourceInfo = {
+  ...base,
+  kind: 'file',
+  channel: null,
+  title: 'holiday-2025',
+  fileName: 'holiday-2025.mp4',
+  fileSizeBytes: 1_842_000_000,
+  folder: 'D:\\Videos\\Family',
+  filePath: 'D:\\Videos\\Family\\holiday-2025.mp4',
+}
 const wasLive: SourceInfo = { ...base, liveStatus: 'was_live' }
 const live: SourceInfo = {
   ...base,

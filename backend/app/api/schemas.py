@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from pydantic import BaseModel
 
 from app.application.job_use_cases import snapshot_event
+from app.application.result_use_cases import file_size
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode, SplitMode
-from app.domain.job import ClipJob, Job, ProgressEvent
-from app.domain.source import Source
+from app.domain.job import ClipJob, ClipStatus, Job, ProgressEvent
+from app.domain.source import Source, SourceKind
 from app.domain.tools import ToolStatus
 
 
@@ -44,7 +47,10 @@ class FileRequest(BaseModel):
 
 
 class SourceResponse(BaseModel):
-    """The chosen video as shown to the frontend. The local file path is not exposed."""
+    """The chosen video as shown to the frontend.
+
+    The app is local-only, so the path of a chosen local file is shown to its owner (tooltip).
+    """
 
     id: str
     kind: str
@@ -61,17 +67,40 @@ class SourceResponse(BaseModel):
     width: int | None
     height: int | None
     is_vertical: bool
+    # Only for local files: name with extension, size, the folder and the full path.
+    file_name: str | None = None
+    file_size_bytes: int | None = None
+    folder: str | None = None
+    file_path: str | None = None
 
     @classmethod
     def from_domain(cls, source: Source) -> SourceResponse:
-        """Convert the domain object into its API shape."""
+        """Convert the domain object into its API shape.
+
+        A local file gets its own thumbnail address (`?v=` makes the browser load a new picture
+        when another file is chosen) and its file details, read from the disk now.
+        """
+        file_name: str | None = None
+        file_size_bytes: int | None = None
+        folder: str | None = None
+        file_path: str | None = None
+        thumbnail = source.thumbnail_url
+        if source.kind is SourceKind.FILE and source.file_path:
+            path = Path(source.file_path)
+            file_name, folder, file_path = path.name, str(path.parent), str(path)
+            file_size_bytes = file_size(source.file_path)
+            thumbnail = f"/api/source/file/thumbnail?v={source.id}"
         return cls(
+            file_name=file_name,
+            file_size_bytes=file_size_bytes,
+            folder=folder,
+            file_path=file_path,
             id=source.id,
             kind=source.kind.value,
             title=source.title,
             channel=source.channel,
             duration_seconds=source.duration_seconds,
-            thumbnail_url=source.thumbnail_url,
+            thumbnail_url=thumbnail,
             live_status=source.live_status.value,
             is_clippable=source.is_clippable,
             url=source.url,
@@ -173,11 +202,18 @@ class ClipJobResponse(BaseModel):
     progress: float
     output_path: str | None
     error: str | None
+    # Size of the finished file; `null` when there is none (not made, deleted or removed by hand).
+    size_bytes: int | None = None
+    # True when a finished clip's file is no longer on the disk.
+    file_missing: bool = False
 
     @classmethod
     def from_domain(cls, clip: ClipJob) -> ClipJobResponse:
         """Convert the domain object into its API shape."""
+        size = file_size(clip.output_path) if clip.status is ClipStatus.DONE else None
         return cls(
+            size_bytes=size,
+            file_missing=clip.status is ClipStatus.DONE and size is None,
             position=clip.position,
             start=clip.clip.start,
             end=clip.clip.end,
@@ -255,3 +291,12 @@ class AppSettingsModel(BaseModel):
     """Settings of the whole app."""
 
     keep_downloads: bool
+
+
+class StorageResponse(BaseModel):
+    """The numbers of the "Storage" note on the Results screen."""
+
+    free_bytes: int
+    today_bytes: int
+    today_clips: int
+    output_dir: str

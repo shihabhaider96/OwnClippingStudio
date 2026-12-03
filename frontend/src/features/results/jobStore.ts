@@ -3,14 +3,20 @@ import { computed, ref } from 'vue'
 import { ApiError, BACKEND_UNREACHABLE } from '@/core/api/client'
 import {
   cancelJob,
+  deleteClip,
   fetchJob,
   fetchLatestJob,
+  fetchStorage,
   followJob,
+  openFolder,
   parseSpaceShortage,
+  retryClips,
   startJob,
+  type JobClip,
   type JobData,
   type JobProgress,
   type SpaceShortage,
+  type StorageData,
 } from '@/core/api/jobClient'
 import { useClipSettingsStore } from '@/features/clip-settings/clipSettingsStore'
 
@@ -33,6 +39,26 @@ function toStartErrorCode(error: unknown): StartErrorCode {
   return START_ERROR_CODES.find((known) => known === code) ?? 'unknown'
 }
 
+/** Reasons a clip action (delete, retry, open folder) failed that the screen has a text for. */
+export const ACTION_ERROR_CODES = [
+  'job_running',
+  'nothing_to_retry',
+  'clip_not_ready',
+  'clip_not_found',
+  'job_not_found',
+  'unknown',
+  BACKEND_UNREACHABLE,
+] as const
+
+/** Union of the action error codes. */
+export type ActionErrorCode = (typeof ACTION_ERROR_CODES)[number]
+
+/** Turns anything thrown by a clip action into a known code. */
+function toActionErrorCode(error: unknown): ActionErrorCode {
+  const code = error instanceof ApiError ? error.code : null
+  return ACTION_ERROR_CODES.find((known) => known === code) ?? 'unknown'
+}
+
 /**
  * Single source of truth for the current job. The backend's job table is the truth; this store
  * mirrors it: it follows the live stream for the numbers and re-reads the whole job whenever the
@@ -46,6 +72,10 @@ export const useJobStore = defineStore('job', () => {
   /** Free and needed bytes when the disk is too small. */
   const shortage = ref<SpaceShortage | null>(null)
   const loadFailed = ref(false)
+  /** Free disk space and the size of today's clips. */
+  const storage = ref<StorageData | null>(null)
+  /** Why the last clip action failed; cleared when the next one starts. */
+  const actionError = ref<ActionErrorCode | null>(null)
 
   let stopFollowing: (() => void) | null = null
 
@@ -54,6 +84,14 @@ export const useJobStore = defineStore('job', () => {
   )
   const finishedCount = computed(
     () => job.value?.clips.filter((clip) => clip.status === 'done').length ?? 0,
+  )
+  /** Clips that are made and still on the PC (the grid). */
+  const readyClips = computed<JobClip[]>(
+    () => job.value?.clips.filter((clip) => clip.status === 'done') ?? [],
+  )
+  /** Clips that failed and can be tried again. */
+  const failedClips = computed<JobClip[]>(
+    () => job.value?.clips.filter((clip) => clip.status === 'failed') ?? [],
   )
 
   /** Stops listening to the live stream. */
@@ -72,7 +110,19 @@ export const useJobStore = defineStore('job', () => {
       loadFailed.value = true
       return
     }
-    if (!isActive.value) unfollow()
+    if (!isActive.value) {
+      unfollow()
+      await loadStorage()
+    }
+  }
+
+  /** Reads free space and today's clip size; the note simply stays hidden when this fails. */
+  async function loadStorage(): Promise<void> {
+    try {
+      storage.value = await fetchStorage()
+    } catch {
+      storage.value = null
+    }
   }
 
   /** Applies one live update; a new clip or a final state triggers a full re-read. */
@@ -104,6 +154,7 @@ export const useJobStore = defineStore('job', () => {
       loading.value = false
     }
     follow()
+    await loadStorage()
   }
 
   /**
@@ -141,7 +192,52 @@ export const useJobStore = defineStore('job', () => {
     }
   }
 
+  /**
+   * Runs one clip action against the backend and keeps the job it answers with.
+   * @returns true when it worked; false when it failed (see `actionError`).
+   */
+  async function act(action: (current: JobData) => Promise<JobData | void>): Promise<boolean> {
+    const current = job.value
+    if (!current) return false
+    actionError.value = null
+    try {
+      const updated = await action(current)
+      if (updated) job.value = updated
+      return true
+    } catch (caught) {
+      actionError.value = toActionErrorCode(caught)
+      return false
+    }
+  }
+
+  /** Deletes a finished clip's file after the person confirmed. */
+  async function removeClip(position: number): Promise<boolean> {
+    const worked = await act((current) => deleteClip(current.id, position))
+    if (worked) await loadStorage()
+    return worked
+  }
+
+  /** Makes failed clips again: one clip, or every failed clip when `position` is omitted. */
+  async function retry(position?: number): Promise<boolean> {
+    const worked = await act((current) => retryClips(current.id, position))
+    if (worked) follow()
+    return worked
+  }
+
+  /** Shows the output folder in Explorer, with one clip highlighted when `position` is given. */
+  function showFolder(position?: number): Promise<boolean> {
+    return act((current) => openFolder(current.id, position))
+  }
+
   return {
+    storage,
+    actionError,
+    readyClips,
+    failedClips,
+    loadStorage,
+    removeClip,
+    retry,
+    showFolder,
     job,
     loading,
     starting,

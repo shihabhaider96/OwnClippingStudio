@@ -27,6 +27,10 @@ const video: SourceInfo = {
   width: 1920,
   height: 1080,
   isVertical: false,
+  fileName: null,
+  fileSizeBytes: null,
+  folder: null,
+  filePath: null,
 }
 
 /** A job the backend just accepted. */

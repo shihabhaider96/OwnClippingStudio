@@ -5,6 +5,7 @@ import AppCard from '@/core/design-system/components/AppCard.vue'
 import TextButton from '@/core/design-system/components/TextButton.vue'
 import VideoThumbnail from '@/core/design-system/components/VideoThumbnail.vue'
 import type { SourceInfo } from '@/core/api/sourceClient'
+import { formatBytes } from '@/core/utils/bytes'
 import { formatTime } from '@/core/utils/time'
 
 const props = defineProps<{
@@ -19,13 +20,23 @@ defineEmits<{
 
 const { t } = useI18n()
 
-/** Where the video comes from: channel name for links, a fixed label for local files. */
+/** The channel of a link video; local files show their own details instead. */
 const origin = computed(() =>
-  props.source.kind === 'file'
-    ? t('source.fromFile')
-    : props.source.channel
-      ? t('source.channel', { channel: props.source.channel })
-      : null,
+  props.source.kind === 'link' && props.source.channel
+    ? t('source.channel', { channel: props.source.channel })
+    : null,
+)
+
+/** Title: the file name with its extension for a local file, the video title for a link. */
+const heading = computed(() =>
+  props.source.kind === 'file' ? (props.source.fileName ?? props.source.title) : props.source.title,
+)
+
+/** Picture size such as "1920×1080", when known. */
+const resolution = computed(() =>
+  props.source.width && props.source.height
+    ? t('source.resolution', { width: props.source.width, height: props.source.height })
+    : null,
 )
 
 /** Live state text; empty for a normal video. */
@@ -45,10 +56,23 @@ const liveLabel = computed(() =>
         />
       </div>
       <div class="source-card__text">
-        <h2 class="source-card__title">{{ source.title }}</h2>
+        <h2 class="source-card__title" :title="source.filePath ?? undefined">{{ heading }}</h2>
         <p v-if="origin" class="source-card__meta">{{ origin }}</p>
+        <p v-if="source.kind === 'file' && resolution" class="source-card__meta">
+          {{ t('source.resolutionLabel') }} {{ resolution }}
+        </p>
+        <p v-if="source.kind === 'file' && source.fileSizeBytes !== null" class="source-card__meta">
+          {{ t('source.sizeLabel') }} {{ formatBytes(source.fileSizeBytes) }}
+        </p>
         <p v-if="source.durationSeconds !== null" class="source-card__meta">
           {{ t('source.durationLabel') }} {{ formatTime(source.durationSeconds) }}
+        </p>
+        <p
+          v-if="source.kind === 'file' && source.folder"
+          class="source-card__meta source-card__folder"
+          :title="source.filePath ?? undefined"
+        >
+          {{ t('source.folderLabel') }} {{ source.folder }}
         </p>
         <p v-if="liveLabel" class="source-card__live">{{ liveLabel }}</p>
       </div>
@@ -85,6 +109,10 @@ const liveLabel = computed(() =>
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
+}
+
+.source-card__folder {
+  overflow-wrap: anywhere;
 }
 
 .source-card__live {

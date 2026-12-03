@@ -29,6 +29,8 @@ const props = defineProps<{
    * it resolves to `true`; while it runs the button shows its busy state.
    */
   beforeNext?: () => Promise<boolean>
+  /** Stay on this step after `beforeNext` succeeded (the primary button is an action here). */
+  stay?: boolean
 }>()
 
 const { t } = useI18n()
@@ -59,7 +61,7 @@ async function goNext(): Promise<void> {
     }
   }
   const target = props.nextStep ?? (isLast.value ? STEP_KEYS[0] : STEP_KEYS[currentIndex.value + 1])
-  await router.push(STEP_PATHS[target])
+  if (!props.stay) await router.push(STEP_PATHS[target])
 }
 
 /** Moves one step back. */
@@ -81,7 +83,9 @@ function goBack(): void {
     <template #settings><slot name="settings" /></template>
     <template v-if="$slots.preview" #preview><slot name="preview" /></template>
     <template #actions>
-      <SecondaryButton v-if="!isFirst" @click="goBack">{{ t('actions.back') }}</SecondaryButton>
+      <slot name="secondary">
+        <SecondaryButton v-if="!isFirst" @click="goBack">{{ t('actions.back') }}</SecondaryButton>
+      </slot>
       <PrimaryButton :disabled="primaryDisabled" :loading="busy" @click="goNext">
         {{ props.primaryLabel ?? (isLast ? t('actions.startOver') : t('actions.continue')) }}
       </PrimaryButton>

@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   cancelJob,
+  clipFileUrl,
+  clipThumbnailUrl,
+  deleteClip,
   fetchAppSettings,
+  fetchStorage,
+  openFolder,
+  retryClips,
   fetchLatestJob,
   followJob,
   parseSpaceShortage,
@@ -46,6 +52,8 @@ const jobDto = {
       progress: 1,
       output_path: 'C:\\Videos\\OwnClipping\\Talk_clip1.mp4',
       error: null,
+      size_bytes: 1234,
+      file_missing: false,
     },
   ],
 }
@@ -89,6 +97,55 @@ describe('jobClient', () => {
     const mock = stubFetch(200, { keep_downloads: true })
     await saveAppSettings({ keepDownloads: true })
     expect(JSON.parse(mock.mock.calls[0][1].body as string)).toEqual({ keep_downloads: true })
+  })
+
+  it('converts the size and the missing flag of a clip', async () => {
+    stubFetch(200, { job: jobDto })
+    const clip = (await fetchLatestJob())?.clips[0]
+    expect(clip?.sizeBytes).toBe(1234)
+    expect(clip?.fileMissing).toBe(false)
+  })
+
+  it('deletes and retries clips with the right requests', async () => {
+    let mock = stubFetch(200, jobDto)
+    await deleteClip('j1', 2)
+    expect(mock).toHaveBeenCalledWith(
+      '/api/jobs/j1/clips/2',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+    mock = stubFetch(200, jobDto)
+    await retryClips('j1', 2)
+    expect(mock.mock.calls[0][0]).toBe('/api/jobs/j1/clips/2/retry')
+    mock = stubFetch(200, jobDto)
+    await retryClips('j1')
+    expect(mock.mock.calls[0][0]).toBe('/api/jobs/j1/retry')
+  })
+
+  it('opens the folder, optionally highlighting a clip', async () => {
+    let mock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', mock)
+    await openFolder('j1')
+    expect(mock.mock.calls[0][0]).toBe('/api/jobs/j1/open-folder')
+    mock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', mock)
+    await openFolder('j1', 3)
+    expect(mock.mock.calls[0][0]).toBe('/api/jobs/j1/open-folder?position=3')
+  })
+
+  it('reads the storage numbers', async () => {
+    stubFetch(200, { free_bytes: 10, today_bytes: 4, today_clips: 2, output_dir: 'D:/out' })
+    expect(await fetchStorage()).toEqual({
+      freeBytes: 10,
+      todayBytes: 4,
+      todayClips: 2,
+      outputDir: 'D:/out',
+    })
+  })
+
+  it('builds the addresses of a clip file and its picture', () => {
+    expect(clipFileUrl('j1', 2)).toBe('/api/jobs/j1/clips/2/file')
+    expect(clipFileUrl('j1', 2, true)).toBe('/api/jobs/j1/clips/2/file?download=true')
+    expect(clipThumbnailUrl('j1', 2)).toBe('/api/jobs/j1/clips/2/thumbnail')
   })
 
   it('parses the disk shortage detail', () => {
