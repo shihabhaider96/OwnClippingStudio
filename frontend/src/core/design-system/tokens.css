@@ -95,6 +95,9 @@
   --size-spinner: 1.5rem;
   --size-thumb: 1.5rem;
   --size-track: 0.5rem;
+  --size-switch-width: 3rem;
+  --size-switch-height: 1.75rem;
+  --size-switch-knob: 1rem;
   --size-thumbnail-sm: 7rem;
   --size-frame-vertical: 15rem;
   --size-content-max: 80rem;

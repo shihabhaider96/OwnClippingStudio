@@ -1,0 +1,213 @@
+"""SQLite storage of jobs and clips. The job table is the truth for every job and clip state."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+
+from app.domain.clip_settings import ClipRange
+from app.domain.download_plan import DownloadMode
+from app.domain.job import ClipJob, ClipStatus, Job, JobStatus, JobStep
+from app.infrastructure import database
+from app.infrastructure.clip_settings_repository import settings_from_json, settings_to_json
+from app.infrastructure.source_repository import source_from_json, source_to_json
+
+_MS = 1000
+
+
+def _now() -> str:
+    """The current time as text, for `updated_at`."""
+    return datetime.now(UTC).isoformat()
+
+
+def _step(value: str | None) -> JobStep | None:
+    """A stored step name as an enum (or `None`)."""
+    return JobStep(value) if value else None
+
+
+class SqliteJobRepository:
+    """Keeps jobs in the `jobs` and `clips` tables.
+
+    A connection is opened per call because requests and the worker run in different threads.
+    """
+
+    def __init__(self, db_path: Path) -> None:
+        """Remember where the database file is."""
+        self._db_path = db_path
+
+    def create(self, job: Job) -> None:
+        """Insert a new job with its clips."""
+        connection = database.connect(self._db_path)
+        try:
+            with connection:
+                connection.execute(
+                    "INSERT INTO jobs (id, status, source, settings, error, created_at, updated_at,"
+                    " step, download_mode, keep_downloads) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        job.id,
+                        job.status.value,
+                        source_to_json(job.source),
+                        settings_to_json(job.settings),
+                        job.error,
+                        job.created_at,
+                        _now(),
+                        job.step.value if job.step else None,
+                        job.download_mode.value,
+                        int(job.keep_downloads),
+                    ),
+                )
+                connection.executemany(
+                    "INSERT INTO clips (id, job_id, position, status, progress, start_ms, end_ms,"
+                    " output_path, error, step) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (
+                            clip.id,
+                            job.id,
+                            clip.position,
+                            clip.status.value,
+                            clip.progress,
+                            clip.clip.start * _MS,
+                            clip.clip.end * _MS,
+                            clip.output_path,
+                            clip.error,
+                            None,
+                        )
+                        for clip in job.clips
+                    ],
+                )
+        finally:
+            connection.close()
+
+    def get(self, job_id: str) -> Job | None:
+        """Return a job with its clips, or `None`."""
+        connection = database.connect(self._db_path)
+        try:
+            row = connection.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            return self._load(connection, row) if row else None
+        finally:
+            connection.close()
+
+    def latest(self) -> Job | None:
+        """Return the most recently created job, or `None`."""
+        connection = database.connect(self._db_path)
+        try:
+            row = connection.execute(
+                "SELECT * FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 1"
+            ).fetchone()
+            return self._load(connection, row) if row else None
+        finally:
+            connection.close()
+
+    def active(self) -> list[Job]:
+        """Return the jobs that still have work to do, oldest first."""
+        connection = database.connect(self._db_path)
+        try:
+            rows = connection.execute(
+                "SELECT * FROM jobs WHERE status IN (?, ?) ORDER BY created_at, rowid",
+                (JobStatus.QUEUED.value, JobStatus.RUNNING.value),
+            ).fetchall()
+            return [self._load(connection, row) for row in rows]
+        finally:
+            connection.close()
+
+    def set_job_state(
+        self, job_id: str, status: JobStatus, step: JobStep | None, error: str | None
+    ) -> None:
+        """Update status, step and error of a job."""
+        connection = database.connect(self._db_path)
+        try:
+            with connection:
+                connection.execute(
+                    "UPDATE jobs SET status = ?, step = ?, error = ?, updated_at = ? WHERE id = ?",
+                    (status.value, step.value if step else None, error, _now(), job_id),
+                )
+        finally:
+            connection.close()
+
+    def save_clip(self, clip: ClipJob) -> None:
+        """Update the state of one clip."""
+        connection = database.connect(self._db_path)
+        try:
+            with connection:
+                connection.execute(
+                    "UPDATE clips SET status = ?, progress = ?, step = ?, output_path = ?,"
+                    " error = ? WHERE id = ?",
+                    (
+                        clip.status.value,
+                        clip.progress,
+                        clip.step.value if clip.step else None,
+                        clip.output_path,
+                        clip.error,
+                        clip.id,
+                    ),
+                )
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _load(connection: sqlite3.Connection, row: sqlite3.Row) -> Job:
+        """Build a `Job` (with its clips) from a `jobs` row."""
+        clip_rows = connection.execute(
+            "SELECT * FROM clips WHERE job_id = ? ORDER BY position", (row["id"],)
+        ).fetchall()
+        clips = [
+            ClipJob(
+                id=clip["id"],
+                job_id=clip["job_id"],
+                position=clip["position"],
+                clip=ClipRange(clip["start_ms"] // _MS, clip["end_ms"] // _MS),
+                status=ClipStatus(clip["status"]),
+                step=_step(clip["step"]),
+                progress=clip["progress"],
+                output_path=clip["output_path"],
+                error=clip["error"],
+            )
+            for clip in clip_rows
+        ]
+        return Job(
+            id=row["id"],
+            source=source_from_json(row["source"]),
+            settings=settings_from_json(row["settings"]),
+            download_mode=DownloadMode(row["download_mode"]),
+            keep_downloads=bool(row["keep_downloads"]),
+            status=JobStatus(row["status"]),
+            step=_step(row["step"]),
+            error=row["error"],
+            created_at=row["created_at"],
+            clips=clips,
+        )
+
+
+class SqliteAppSettingsRepository:
+    """Settings of the whole app, stored as key/value rows."""
+
+    _KEEP_DOWNLOADS = "keep_downloads"
+
+    def __init__(self, db_path: Path) -> None:
+        """Remember where the database file is."""
+        self._db_path = db_path
+
+    def keep_downloads(self) -> bool:
+        """Whether full downloads are kept ("Keep downloaded videos"); off by default."""
+        connection = database.connect(self._db_path)
+        try:
+            row = connection.execute(
+                "SELECT value FROM app_settings WHERE key = ?", (self._KEEP_DOWNLOADS,)
+            ).fetchone()
+        finally:
+            connection.close()
+        return row is not None and row["value"] == "1"
+
+    def set_keep_downloads(self, value: bool) -> None:
+        """Change "Keep downloaded videos"."""
+        connection = database.connect(self._db_path)
+        try:
+            with connection:
+                connection.execute(
+                    "INSERT INTO app_settings (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (self._KEEP_DOWNLOADS, "1" if value else "0"),
+                )
+        finally:
+            connection.close()

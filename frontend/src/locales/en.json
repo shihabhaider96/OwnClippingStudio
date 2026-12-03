@@ -114,7 +114,6 @@
   "clipSettings": {
     "title": "Clip settings",
     "description": "Choose how the video is cut and how the clips look.",
-    "next": "Next: Style",
     "empty": {
       "title": "Choose a video first",
       "description": "Go back and paste a link or pick a file. Then you can set up your clips here."
@@ -201,7 +200,7 @@
         "hint": "Choose which part of the picture stays visible.",
         "valueText": "{percent} percent from the left"
       },
-      "followNote": "The preview shows the center. The person is found while the clips are made.",
+      "followNote": "The preview shows the center. The speaker is found while the clips are made, and the position below moves the view left or right from the speaker.",
       "verticalSource": "This video is already vertical, so it keeps its shape. The vertical options are hidden."
     },
     "frame": {
@@ -230,6 +229,22 @@
       "vertical_mode_on_vertical_source": "This video is already vertical. Choose Original.",
       "unknown": "Something went wrong. Try again.",
       "backend_unreachable": "The app could not reach its local server. Check that it is running."
+    },
+    "create": "Create {count} clip | Create {count} clips",
+    "keepDownloads": {
+      "label": "Keep downloaded videos",
+      "hint": "Saves the full video on this PC, so making more clips from it later needs no new download.",
+      "failed": "The setting could not be saved. Try again."
+    },
+    "startErrors": {
+      "title": "The clips could not be started.",
+      "no_source": "The video changed. Go back and choose it again.",
+      "no_settings": "Your clip settings were not saved yet. Change one option and try again.",
+      "job_running": "Another job is still running. Wait for it to finish or cancel it on the Results step.",
+      "not_enough_space": "There is not enough free disk space. {needed} are needed but only {free} are free. Free up space or choose fewer clips.",
+      "not_enough_space_unknown": "There is not enough free disk space. Free up space or choose fewer clips.",
+      "unknown": "Something went wrong. Try again.",
+      "backend_unreachable": "The app's backend is not running. Start the app with scripts/start.ps1."
     }
   },
   "style": {
@@ -238,7 +253,51 @@
   },
   "results": {
     "title": "Results",
-    "description": "Progress and finished clips will appear here."
+    "description": "Your clips are made one after another. This can take a few minutes.",
+    "empty": {
+      "title": "No clips yet",
+      "description": "Go back to Clips, choose how to cut the video and press Create."
+    },
+    "loadFailed": "The progress could not be read. The clips keep being made; this page will update when it is back.",
+    "overall": {
+      "running": "Making your clips",
+      "queued": "Waiting to start",
+      "done": "Your clips are ready",
+      "doneWithErrors": "Ready, but some clips failed",
+      "failed": "No clip could be made",
+      "cancelled": "Stopped"
+    },
+    "status": {
+      "queued": "Waiting",
+      "running": "Working",
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Stopped"
+    },
+    "step": {
+      "downloading": "Downloading the video part",
+      "finding_speaker": "Finding the speaker",
+      "creating": "Creating the clip"
+    },
+    "clip": "Clip {number}",
+    "clipOf": "Clip {current} of {count}",
+    "finished": "{done} of {count} clips finished",
+    "saved": "Saved in {folder}",
+    "cancel": "Cancel",
+    "cancelling": "Stopping…",
+    "clipErrors": {
+      "unavailable": "The video part could not be downloaded. It may be private or removed.",
+      "no_internet": "No internet connection.",
+      "login_required": "This video needs a login, which this app does not use.",
+      "ytdlp_outdated": "The video reader is out of date. Update yt-dlp and try again.",
+      "not_started": "This video has not started yet.",
+      "no_video": "The downloaded video could not be found.",
+      "ffmpeg_failed": "The clip could not be created. The video may be damaged.",
+      "ffmpeg_missing": "FFmpeg was not found. Run scripts/check-tools.ps1.",
+      "all_clips_failed": "No clip could be made.",
+      "unexpected": "Something unexpected went wrong.",
+      "unknown": "Something went wrong."
+    }
   },
   "theme": {
     "toDark": "Switch to dark theme",

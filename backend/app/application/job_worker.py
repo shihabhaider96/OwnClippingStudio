@@ -1,0 +1,95 @@
+"""The single worker thread: one job at a time, in the order they were started."""
+
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+
+from app.application.job_ports import CancelToken
+from app.application.job_runner import JobRunner
+
+logger = logging.getLogger(__name__)
+
+_STOP = object()
+
+
+class JobWorker:
+    """Runs queued jobs one by one on a background thread.
+
+    Heavy work never runs inside a request handler: the API only puts a job id on the queue.
+    """
+
+    def __init__(self, runner: JobRunner) -> None:
+        """Keep the runner; the thread starts with `start()`."""
+        self._runner = runner
+        self._queue: queue.Queue[object] = queue.Queue()
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+        self._current: tuple[str, CancelToken] | None = None
+
+    def start(self) -> None:
+        """Start the worker thread (once)."""
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._loop, name="job-worker", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Cancel the running job and stop the thread (the job resumes at the next start)."""
+        with self._lock:
+            if self._current is not None:
+                self._current[1].cancel()
+        self._queue.put(_STOP)
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+            self._thread = None
+
+    def enqueue(self, job_id: str) -> None:
+        """Run `job_id` after the jobs that are already waiting."""
+        self._queue.put(job_id)
+
+    def cancel(self, job_id: str) -> bool:
+        """Cancel the job if it is the one running; returns whether it was."""
+        with self._lock:
+            if self._current is not None and self._current[0] == job_id:
+                self._current[1].cancel()
+                return True
+        return False
+
+    def is_busy(self) -> bool:
+        """True while a job is running."""
+        with self._lock:
+            return self._current is not None
+
+    def wait_until_idle(self, timeout: float) -> bool:
+        """Block until the queue is empty and nothing runs (used by tests); False on timeout."""
+        done = threading.Event()
+
+        def check() -> None:
+            self._queue.join()
+            done.set()
+
+        threading.Thread(target=check, daemon=True).start()
+        return done.wait(timeout)
+
+    def _loop(self) -> None:
+        """Take job ids from the queue until told to stop."""
+        while True:
+            item = self._queue.get()
+            try:
+                if item is _STOP:
+                    return
+                assert isinstance(item, str)
+                token = CancelToken()
+                with self._lock:
+                    self._current = (item, token)
+                try:
+                    self._runner.run(item, token)
+                except Exception:
+                    logger.exception("Job %s crashed outside the runner", item)
+                finally:
+                    with self._lock:
+                        self._current = None
+            finally:
+                self._queue.task_done()

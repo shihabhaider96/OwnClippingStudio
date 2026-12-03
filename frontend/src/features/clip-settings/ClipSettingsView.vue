@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { previewFrameUrl, type SplitMode } from '@/core/api/clipSettingsClient'
 import AppCard from '@/core/design-system/components/AppCard.vue'
@@ -7,6 +7,8 @@ import EmptyState from '@/core/design-system/components/EmptyState.vue'
 import InfoHint from '@/core/design-system/components/InfoHint.vue'
 import SectionHeader from '@/core/design-system/components/SectionHeader.vue'
 import SegmentedSelector from '@/core/design-system/components/SegmentedSelector.vue'
+import SwitchField from '@/core/design-system/components/SwitchField.vue'
+import { formatBytes } from '@/core/utils/bytes'
 import { formatTime } from '@/core/utils/time'
 import StepScreen from '@/features/shell/StepScreen.vue'
 import SourcePreview from '@/features/source/components/SourcePreview.vue'
@@ -16,6 +18,8 @@ import ClipRangeList from './components/ClipRangeList.vue'
 import ManualClipsPanel from './components/ManualClipsPanel.vue'
 import OutputFormatPanel from './components/OutputFormatPanel.vue'
 import OutputFramePreview from './components/OutputFramePreview.vue'
+import { useAppSettingsStore } from '@/features/app-settings/appSettingsStore'
+import { useJobStore } from '@/features/results/jobStore'
 import { useClipSettingsStore } from './clipSettingsStore'
 import { useDebouncedValue } from './useDebouncedValue'
 
@@ -25,6 +29,26 @@ const PREVIEW_DELAY_MS = 300
 const { t } = useI18n()
 const sourceStore = useSourceStore()
 const store = useClipSettingsStore()
+const jobStore = useJobStore()
+const appSettings = useAppSettingsStore()
+
+onMounted(() => void appSettings.load())
+
+/** Why the job could not start, in words (with the disk numbers when the disk is too small). */
+const startErrorText = computed(() => {
+  const code = jobStore.startError
+  if (!code) return null
+  if (code === 'not_enough_space') {
+    const shortage = jobStore.shortage
+    return shortage
+      ? t('clipSettings.startErrors.not_enough_space', {
+          needed: formatBytes(shortage.needed),
+          free: formatBytes(shortage.free),
+        })
+      : t('clipSettings.startErrors.not_enough_space_unknown')
+  }
+  return t(`clipSettings.startErrors.${code}`)
+})
 
 const modeOptions = computed(() => [
   { value: 'auto' as SplitMode, label: t('clipSettings.mode.auto') },
@@ -70,7 +94,12 @@ const shortLastSeconds = computed(() => {
 </script>
 
 <template>
-  <StepScreen :primary-label="t('clipSettings.next')" :primary-disabled="!store.isValid">
+  <StepScreen
+    :primary-label="t('clipSettings.create', { count: store.clips.length }, store.clips.length)"
+    :primary-disabled="!store.isValid"
+    next-step="results"
+    :before-next="() => jobStore.start()"
+  >
     <template #settings>
       <EmptyState
         v-if="!sourceStore.source || !sourceStore.source.isClippable"
@@ -133,6 +162,21 @@ const shortLastSeconds = computed(() => {
             @position="store.setCropPosition($event)"
           />
         </AppCard>
+        <AppCard>
+          <SwitchField
+            :model-value="appSettings.keepDownloads"
+            :label="t('clipSettings.keepDownloads.label')"
+            :hint="t('clipSettings.keepDownloads.hint')"
+            :disabled="appSettings.saving"
+            @update:model-value="appSettings.setKeepDownloads($event)"
+          />
+          <InfoHint v-if="appSettings.failed" tone="error">
+            {{ t('clipSettings.keepDownloads.failed') }}
+          </InfoHint>
+        </AppCard>
+        <InfoHint v-if="startErrorText" tone="error">
+          {{ t('clipSettings.startErrors.title') }} {{ startErrorText }}
+        </InfoHint>
         <InfoHint v-if="store.saveError" tone="error">
           {{ t('clipSettings.errors.saveTitle') }} {{ t(`clipSettings.errors.${store.saveError}`) }}
         </InfoHint>

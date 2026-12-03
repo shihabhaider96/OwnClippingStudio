@@ -1,0 +1,209 @@
+"""Interfaces (ports) of the processing engine; infrastructure provides the real ones."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from app.domain.clip_settings import OutputMode
+from app.domain.crop_path import CropPath, SubjectSample
+from app.domain.job import ClipJob, Job, JobStatus, JobStep, ProgressEvent
+
+# Called with how far a step is, 0..1, or `None` when it cannot tell.
+ProgressCallback = Callable[[float | None], None]
+
+
+class Cancelled(Exception):
+    """The person cancelled the job; the current step stops and cleans up."""
+
+
+class CancelToken:
+    """A flag that can be set from any thread and that wakes up whoever is waiting.
+
+    Running processes register a callback (to kill themselves), so cancelling does not wait for
+    the next progress line.
+    """
+
+    def __init__(self) -> None:
+        """Start un-cancelled."""
+        self._event = threading.Event()
+        self._lock = threading.Lock()
+        self._callbacks: list[Callable[[], None]] = []
+
+    @property
+    def cancelled(self) -> bool:
+        """True once `cancel()` was called."""
+        return self._event.is_set()
+
+    def cancel(self) -> None:
+        """Mark as cancelled and run the registered callbacks once."""
+        with self._lock:
+            self._event.set()
+            callbacks, self._callbacks = self._callbacks, []
+        for callback in callbacks:
+            callback()
+
+    def on_cancel(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """Run `callback` when cancelled (at once if already cancelled); return an un-register."""
+        with self._lock:
+            if not self._event.is_set():
+                self._callbacks.append(callback)
+                return lambda: self._remove(callback)
+        callback()
+        return lambda: None
+
+    def _remove(self, callback: Callable[[], None]) -> None:
+        """Forget a callback (its process has finished)."""
+        with self._lock:
+            if callback in self._callbacks:
+                self._callbacks.remove(callback)
+
+    def raise_if_cancelled(self) -> None:
+        """Stop the current step when the job was cancelled."""
+        if self.cancelled:
+            raise Cancelled
+
+
+class StepFailedError(Exception):
+    """One step of one clip failed. `code` is stable, `detail` the technical message."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        """Store the code and the technical detail."""
+        super().__init__(detail or code)
+        self.code = code
+        self.detail = detail
+
+
+@dataclass(frozen=True, slots=True)
+class RenderRequest:
+    """Everything FFmpeg needs to cut and frame one clip."""
+
+    input_path: Path
+    output_path: Path
+    start_offset: float
+    length: float
+    mode: OutputMode
+    source_width: int
+    source_height: int
+    crop_path: CropPath | None
+    position_offset: float
+
+
+class JobRepository(Protocol):
+    """Stores jobs and their clips (SQLite is the truth)."""
+
+    def create(self, job: Job) -> None:
+        """Insert a new job with its clips."""
+
+    def get(self, job_id: str) -> Job | None:
+        """Return a job with its clips, or `None`."""
+
+    def latest(self) -> Job | None:
+        """Return the most recently created job, or `None`."""
+
+    def active(self) -> list[Job]:
+        """Return the jobs that still have work to do, oldest first."""
+
+    def set_job_state(
+        self, job_id: str, status: JobStatus, step: JobStep | None, error: str | None
+    ) -> None:
+        """Update status, step and error of a job."""
+
+    def save_clip(self, clip: ClipJob) -> None:
+        """Update the state of one clip."""
+
+
+class MediaDownloader(Protocol):
+    """Downloads video with yt-dlp; never more than asked for."""
+
+    def download_section(
+        self,
+        url: str,
+        section: tuple[int, int],
+        target_stem: Path,
+        on_progress: ProgressCallback,
+        cancel: CancelToken,
+    ) -> Path:
+        """Download seconds `section` of the video and return the file.
+
+        Raises:
+            StepFailedError: when the download fails.
+            Cancelled: when the job was cancelled.
+        """
+
+    def download_full(
+        self,
+        url: str,
+        target_stem: Path,
+        on_progress: ProgressCallback,
+        cancel: CancelToken,
+    ) -> Path:
+        """Download the whole video and return the file (same errors as `download_section`)."""
+
+
+class SubjectFinder(Protocol):
+    """Finds the speaker's position in a clip."""
+
+    def find(
+        self,
+        media: Path,
+        start_offset: float,
+        length: float,
+        size: tuple[int, int],
+        on_progress: ProgressCallback,
+        cancel: CancelToken,
+    ) -> list[SubjectSample]:
+        """Sample the clip every ~400 ms and report where the speaker was."""
+
+
+class ClipRenderer(Protocol):
+    """Cuts and frames one clip with FFmpeg."""
+
+    def render(
+        self, request: RenderRequest, on_progress: ProgressCallback, cancel: CancelToken
+    ) -> None:
+        """Write the clip to `request.output_path`.
+
+        Raises:
+            StepFailedError: when FFmpeg fails.
+            Cancelled: when the job was cancelled.
+        """
+
+
+class DiskSpace(Protocol):
+    """Free space on the PC."""
+
+    def free_bytes(self, folder: Path) -> int:
+        """Free bytes on the drive that holds `folder`."""
+
+    def same_drive(self, first: Path, second: Path) -> bool:
+        """True when both folders are on the same drive."""
+
+
+class AppSettingsRepository(Protocol):
+    """Settings of the whole app (not of one video)."""
+
+    def keep_downloads(self) -> bool:
+        """Whether full downloads are kept ("Keep downloaded videos"); off by default."""
+
+    def set_keep_downloads(self, value: bool) -> None:
+        """Change "Keep downloaded videos"."""
+
+
+class EventPublisher(Protocol):
+    """Sends progress to whoever listens (the SSE streams)."""
+
+    def publish(self, event: ProgressEvent) -> None:
+        """Deliver one progress event."""
+
+
+@dataclass(frozen=True, slots=True)
+class JobFolders:
+    """The folders a job uses."""
+
+    temp: Path
+    cache: Path
+    output: Path

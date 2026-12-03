@@ -1,0 +1,298 @@
+"""Runs one job: prepares the media, then makes the clips one after another."""
+
+from __future__ import annotations
+
+import logging
+import shutil
+from pathlib import Path
+
+from app.application.clip_pipeline import ClipContext, ClipPipeline
+from app.application.job_ports import (
+    Cancelled,
+    CancelToken,
+    EventPublisher,
+    JobFolders,
+    JobRepository,
+    MediaDownloader,
+    ProgressCallback,
+    StepFailedError,
+)
+from app.domain.clip_settings import OutputMode
+from app.domain.download_plan import DownloadMode, cache_key
+from app.domain.job import (
+    ClipJob,
+    ClipStatus,
+    Job,
+    JobStatus,
+    JobStep,
+    ProgressEvent,
+    ProgressThrottle,
+    clip_fraction,
+    job_percent,
+)
+
+logger = logging.getLogger(__name__)
+
+_PARTIAL_SUFFIXES = (".part", ".ytdl", ".temp")
+
+
+def find_cached(cache_dir: Path, key: str) -> Path | None:
+    """The kept full download of a video, if there is one (partial files do not count)."""
+    if not cache_dir.is_dir():
+        return None
+    for path in sorted(cache_dir.glob(f"{key}.*")):
+        if path.suffix not in _PARTIAL_SUFFIXES and path.is_file():
+            return path
+    return None
+
+
+def cleanup_leftovers(folders: JobFolders) -> None:
+    """Delete what a crash may have left: the temp folder and half-written `.part` files.
+
+    Finished clips and the kept downloads are never touched.
+    """
+    if folders.temp.is_dir():
+        for path in folders.temp.iterdir():
+            _delete(path)
+    for folder in (folders.output, folders.cache):
+        if folder.is_dir():
+            for path in folder.glob("*.part"):
+                _delete(path)
+
+
+def _delete(path: Path) -> None:
+    """Remove a file or folder, ignoring one that is already gone or still locked."""
+    try:
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not delete %s", path, exc_info=True)
+
+
+class _RunState:
+    """Progress bookkeeping of one running job."""
+
+    def __init__(self, job: Job, cancel: CancelToken, throttle: ProgressThrottle) -> None:
+        """Start with no clip finished and no up-front download."""
+        self.job = job
+        self.cancel = cancel
+        self.throttle = throttle
+        self.finished = sum(1 for clip in job.clips if clip.status is ClipStatus.DONE)
+        self.prepared: float | None = None
+        self.uses_speaker = job.settings.output_mode is OutputMode.FOLLOW_PERSON
+
+
+class JobRunner:
+    """Makes the clips of a job. One instance is used by the single worker thread."""
+
+    def __init__(
+        self,
+        jobs: JobRepository,
+        downloader: MediaDownloader,
+        pipeline: ClipPipeline,
+        folders: JobFolders,
+        publisher: EventPublisher,
+    ) -> None:
+        """Wire the stores, yt-dlp, the clip steps, the folders and the progress stream."""
+        self._jobs = jobs
+        self._downloader = downloader
+        self._pipeline = pipeline
+        self._folders = folders
+        self._publisher = publisher
+
+    def run(self, job_id: str, cancel: CancelToken) -> None:
+        """Run the job until it is done, failed or cancelled; finished clips are skipped."""
+        job = self._jobs.get(job_id)
+        if job is None or not job.status.is_active:
+            return
+        state = _RunState(job, cancel, ProgressThrottle())
+        self._set_job(job, JobStatus.RUNNING, None, None)
+        try:
+            full_media = self._prepare_media(state)
+            for clip in job.clips:
+                if clip.status is ClipStatus.DONE:
+                    continue
+                cancel.raise_if_cancelled()
+                self._run_clip(state, clip, full_media)
+            self._finish(state)
+        except Cancelled:
+            self._cancel(state)
+        except StepFailedError as error:
+            logger.warning("Job %s failed while preparing: %s", job.id, error.detail)
+            self._fail_all(state, error)
+        except Exception as error:
+            logger.exception("Job %s crashed", job.id)
+            self._fail_all(state, StepFailedError("unexpected", str(error)))
+        finally:
+            # An up-front download that is not kept lives in the temp folder: removed here too.
+            cleanup_job_temp(self._folders, job.id)
+
+    # -- media ----------------------------------------------------------------------------
+
+    def _prepare_media(self, state: _RunState) -> Path | None:
+        """Return the whole video when it is (or becomes) available.
+
+        Section downloads return `None`: each clip then downloads its own section.
+        """
+        job = state.job
+        source = job.source
+        if job.download_mode is DownloadMode.LOCAL_FILE and source.file_path:
+            return Path(source.file_path)
+        if job.download_mode is DownloadMode.SECTIONS or not source.url:
+            return None
+        key = cache_key(source.youtube_video_id, source.url)
+        cached = find_cached(self._folders.cache, key)
+        if cached is not None:
+            return cached
+        keep = job.keep_downloads
+        folder = self._folders.cache if keep else self._folders.temp
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = folder / (key if keep else f"{job.id}_full")
+        state.prepared = 0.0
+
+        def on_progress(fraction: float | None) -> None:
+            state.prepared = fraction if fraction is not None else state.prepared
+            self._emit(state, None, JobStep.DOWNLOADING, fraction)
+
+        self._set_job(job, JobStatus.RUNNING, JobStep.DOWNLOADING, None)
+        self._emit(state, None, JobStep.DOWNLOADING, 0.0, force=True)
+        path = self._downloader.download_full(source.url, stem, on_progress, state.cancel)
+        state.prepared = 1.0
+        return path
+
+    # -- clips ----------------------------------------------------------------------------
+
+    def _run_clip(self, state: _RunState, clip: ClipJob, full_media: Path | None) -> None:
+        """Run the pipeline for one clip; a failing clip does not stop the others."""
+        context = ClipContext(state.job, clip, self._folders, full_media)
+        clip.status = ClipStatus.RUNNING
+        clip.progress = 0.0
+        clip.error = None
+        try:
+            for step in self._pipeline.steps_for(context):
+                state.cancel.raise_if_cancelled()
+                clip.step = step.step
+                self._jobs.save_clip(clip)
+                self._emit(state, clip, step.step, 0.0, force=True)
+                step.run(context, self._progress_for(state, clip, step.step), state.cancel)
+            clip.status = ClipStatus.DONE
+            clip.progress = 1.0
+            clip.step = None
+            clip.output_path = str(context.output_path) if context.output_path else None
+            state.finished += 1
+            self._jobs.save_clip(clip)
+            self._emit(state, clip, None, None, force=True)
+        except StepFailedError as error:
+            logger.warning("Clip %s failed: %s %s", clip.position, error.code, error.detail)
+            self._mark_failed(state, clip, error)
+        except Cancelled:
+            for path in context.temp_files:
+                _delete(path)
+            raise
+        except Exception as error:
+            logger.exception("Clip %s crashed", clip.position)
+            self._mark_failed(state, clip, StepFailedError("unexpected", str(error)))
+        finally:
+            for path in context.temp_files:
+                _delete(path)
+
+    def _mark_failed(self, state: _RunState, clip: ClipJob, error: StepFailedError) -> None:
+        """Record why a clip failed and tell the listeners."""
+        clip.status = ClipStatus.FAILED
+        clip.error = error.code
+        self._jobs.save_clip(clip)
+        self._emit(state, clip, clip.step, None, force=True)
+
+    def _progress_for(self, state: _RunState, clip: ClipJob, step: JobStep) -> ProgressCallback:
+        """A callback the step calls with its own 0..1 progress."""
+
+        def report(fraction: float | None) -> None:
+            self._emit(state, clip, step, fraction)
+
+        return report
+
+    # -- ending ---------------------------------------------------------------------------
+
+    def _finish(self, state: _RunState) -> None:
+        """Done when at least one clip was made; failed when none was."""
+        job = state.job
+        any_done = any(clip.status is ClipStatus.DONE for clip in job.clips)
+        status = JobStatus.DONE if any_done else JobStatus.FAILED
+        self._set_job(job, status, None, None if any_done else "all_clips_failed")
+        self._emit(state, None, None, None, force=True)
+
+    def _cancel(self, state: _RunState) -> None:
+        """Stop: unfinished clips become cancelled, finished ones are kept."""
+        job = state.job
+        for clip in job.clips:
+            if clip.status in (ClipStatus.QUEUED, ClipStatus.RUNNING):
+                clip.status = ClipStatus.CANCELLED
+                clip.step = None
+                self._jobs.save_clip(clip)
+        self._set_job(job, JobStatus.CANCELLED, None, None)
+        self._emit(state, None, None, None, force=True)
+
+    def _fail_all(self, state: _RunState, error: StepFailedError) -> None:
+        """The media could not be prepared: every unfinished clip fails with the same reason."""
+        job = state.job
+        for clip in job.clips:
+            if clip.status is not ClipStatus.DONE:
+                clip.status = ClipStatus.FAILED
+                clip.step = None
+                clip.error = error.code
+                self._jobs.save_clip(clip)
+        self._set_job(job, JobStatus.FAILED, None, error.code)
+        self._emit(state, None, None, None, force=True)
+
+    def _set_job(
+        self, job: Job, status: JobStatus, step: JobStep | None, error: str | None
+    ) -> None:
+        """Change and store the job's state."""
+        job.status, job.step, job.error = status, step, error
+        self._jobs.set_job_state(job.id, status, step, error)
+
+    # -- events ---------------------------------------------------------------------------
+
+    def _emit(
+        self,
+        state: _RunState,
+        clip: ClipJob | None,
+        step: JobStep | None,
+        fraction: float | None,
+        *,
+        force: bool = False,
+    ) -> None:
+        """Send a progress event; ticks inside one step are throttled to ~2 per second."""
+        job = state.job
+        if clip is not None and step is not None and fraction is not None:
+            clip.progress = clip_fraction(step, fraction, state.uses_speaker)
+        current = clip.progress if clip is not None and clip.status is ClipStatus.RUNNING else 0.0
+        done = job.status in (JobStatus.DONE, JobStatus.FAILED, JobStatus.CANCELLED)
+        percent = (
+            100.0
+            if job.status is JobStatus.DONE
+            else job_percent(state.finished, len(job.clips), current, state.prepared)
+        )
+        key = f"{clip.position if clip else 0}:{step.value if step else 'end'}:{job.status.value}"
+        if not state.throttle.allow(key, force=force or done):
+            return
+        self._publisher.publish(
+            ProgressEvent(
+                job_id=job.id,
+                status=job.status,
+                step=step,
+                clip_index=clip.position if clip else None,
+                clip_count=len(job.clips),
+                percent=round(percent, 1),
+                step_percent=None if fraction is None else round(fraction * 100, 1),
+            )
+        )
+
+
+def cleanup_job_temp(folders: JobFolders, job_id: str) -> None:
+    """Delete the temporary files of a job (its clip downloads and its up-front download)."""
+    if folders.temp.is_dir():
+        for path in folders.temp.glob(f"{job_id}_*"):
+            _delete(path)

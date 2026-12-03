@@ -1,0 +1,213 @@
+/** Typed calls of the processing engine: start a job, read it, cancel it, follow its progress. */
+import { requestJson } from './client'
+
+/** State of a whole job. */
+export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+/** State of one clip. */
+export type ClipStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+/** What the engine is doing right now. */
+export type JobStep = 'downloading' | 'finding_speaker' | 'creating'
+/** How the video is fetched for this job. */
+export type DownloadMode = 'local_file' | 'sections' | 'full' | 'cached'
+
+/** One progress update; also the first message of the live stream. */
+export interface JobProgress {
+  jobId: string
+  status: JobStatus
+  step: JobStep | null
+  /** 1-based number of the clip being made, or `null` between clips. */
+  clipIndex: number | null
+  clipCount: number
+  /** Overall progress, 0 to 100. */
+  percent: number
+  /** Progress of the current step, 0 to 1, when known. */
+  stepFraction: number | null
+}
+
+/** One clip of a job. */
+export interface JobClip {
+  position: number
+  start: number
+  end: number
+  status: ClipStatus
+  step: JobStep | null
+  /** 0 to 1. */
+  progress: number
+  outputPath: string | null
+  /** Stable error code when the clip failed. */
+  error: string | null
+}
+
+/** A job with its clips. */
+export interface JobData {
+  id: string
+  title: string
+  status: JobStatus
+  step: JobStep | null
+  error: string | null
+  downloadMode: DownloadMode
+  keepDownloads: boolean
+  outputDir: string
+  progress: JobProgress
+  clips: JobClip[]
+}
+
+/** Settings of the whole app. */
+export interface AppSettingsData {
+  keepDownloads: boolean
+}
+
+/** Progress as the backend sends it (snake_case). */
+interface ProgressDto {
+  job_id: string
+  status: JobStatus
+  step: JobStep | null
+  clip_index: number | null
+  clip_count: number
+  percent: number
+  step_percent: number | null
+}
+
+/** A clip as the backend sends it. */
+interface ClipDto {
+  position: number
+  start: number
+  end: number
+  status: ClipStatus
+  step: JobStep | null
+  progress: number
+  output_path: string | null
+  error: string | null
+}
+
+/** A job as the backend sends it. */
+interface JobDto {
+  id: string
+  title: string
+  status: JobStatus
+  step: JobStep | null
+  error: string | null
+  download_mode: DownloadMode
+  keep_downloads: boolean
+  output_dir: string
+  progress: ProgressDto
+  clips: ClipDto[]
+}
+
+/** Converts a progress message into the UI shape. */
+export function progressFromDto(dto: ProgressDto): JobProgress {
+  return {
+    jobId: dto.job_id,
+    status: dto.status,
+    step: dto.step,
+    clipIndex: dto.clip_index,
+    clipCount: dto.clip_count,
+    percent: dto.percent,
+    stepFraction: dto.step_percent,
+  }
+}
+
+/** Converts a job into the UI shape. */
+function jobFromDto(dto: JobDto): JobData {
+  return {
+    id: dto.id,
+    title: dto.title,
+    status: dto.status,
+    step: dto.step,
+    error: dto.error,
+    downloadMode: dto.download_mode,
+    keepDownloads: dto.keep_downloads,
+    outputDir: dto.output_dir,
+    progress: progressFromDto(dto.progress),
+    clips: dto.clips.map((clip) => ({
+      position: clip.position,
+      start: clip.start,
+      end: clip.end,
+      status: clip.status,
+      step: clip.step,
+      progress: clip.progress,
+      outputPath: clip.output_path,
+      error: clip.error,
+    })),
+  }
+}
+
+/** Starts making the clips of the current video with its saved clip settings. */
+export async function startJob(): Promise<JobData> {
+  return jobFromDto(await requestJson<JobDto>('POST', '/api/jobs'))
+}
+
+/** The most recent job (`null` when none was started yet), so a reload can show it again. */
+export async function fetchLatestJob(): Promise<JobData | null> {
+  const answer = await requestJson<{ job: JobDto | null }>('GET', '/api/jobs/latest')
+  return answer.job ? jobFromDto(answer.job) : null
+}
+
+/** Reads one job with its clips. */
+export async function fetchJob(jobId: string): Promise<JobData> {
+  return jobFromDto(await requestJson<JobDto>('GET', `/api/jobs/${jobId}`))
+}
+
+/** Stops a job: the running step is killed and its temporary files are deleted. */
+export async function cancelJob(jobId: string): Promise<JobData> {
+  return jobFromDto(await requestJson<JobDto>('POST', `/api/jobs/${jobId}/cancel`))
+}
+
+/** Reads the settings of the whole app. */
+export async function fetchAppSettings(): Promise<AppSettingsData> {
+  const answer = await requestJson<{ keep_downloads: boolean }>('GET', '/api/app-settings')
+  return { keepDownloads: answer.keep_downloads }
+}
+
+/** Saves the settings of the whole app. */
+export async function saveAppSettings(data: AppSettingsData): Promise<AppSettingsData> {
+  const answer = await requestJson<{ keep_downloads: boolean }>('PUT', '/api/app-settings', {
+    keep_downloads: data.keepDownloads,
+  })
+  return { keepDownloads: answer.keep_downloads }
+}
+
+/**
+ * Follows the live progress of a job (Server-Sent Events). The first message is the current
+ * state; the stream ends by itself when the job is over.
+ * @param jobId the job to follow
+ * @param onProgress called for every update
+ * @param onLost called when the connection breaks, so the caller can read the job again
+ * @returns a function that closes the stream
+ */
+export function followJob(
+  jobId: string,
+  onProgress: (progress: JobProgress) => void,
+  onLost: () => void,
+): () => void {
+  const source = new EventSource(`/api/jobs/${jobId}/events`)
+  source.onmessage = (message: MessageEvent<string>) => {
+    const progress = progressFromDto(JSON.parse(message.data) as ProgressDto)
+    onProgress(progress)
+    if (progress.status !== 'queued' && progress.status !== 'running') source.close()
+  }
+  source.onerror = () => {
+    source.close()
+    onLost()
+  }
+  return () => source.close()
+}
+
+/** Free and needed bytes parsed from the detail of a `not_enough_space` error. */
+export interface SpaceShortage {
+  needed: number
+  free: number
+}
+
+/**
+ * Reads the numbers out of the backend's `needed=..;free=..` detail.
+ * @returns the numbers, or `null` when the detail has another shape.
+ */
+export function parseSpaceShortage(detail: string): SpaceShortage | null {
+  const values = Object.fromEntries(detail.split(';').map((part) => part.split('=')))
+  const needed = Number(values.needed)
+  const free = Number(values.free)
+  return Number.isFinite(needed) && Number.isFinite(free) && values.needed && values.free
+    ? { needed, free }
+    : null
+}

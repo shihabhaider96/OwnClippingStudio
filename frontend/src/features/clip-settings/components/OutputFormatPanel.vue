@@ -79,7 +79,7 @@ const visibleModes = computed(() =>
         </svg>
       </OptionCard>
     </div>
-    <template v-if="mode === 'center_crop'">
+    <template v-if="mode === 'center_crop' || mode === 'follow_person'">
       <PositionSlider
         :label="t('clipSettings.output.position.label')"
         :model-value="cropPosition"

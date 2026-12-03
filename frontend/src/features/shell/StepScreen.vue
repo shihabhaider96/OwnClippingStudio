@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppShell from '@/core/design-system/components/AppShell.vue'
@@ -10,7 +10,7 @@ import ThemeToggle from '@/core/design-system/components/ThemeToggle.vue'
 import { useThemeStore } from '@/core/theme/themeStore'
 import BackendStatus from '@/features/health/BackendStatus.vue'
 import { useHealthStore } from '@/features/health/healthStore'
-import { STEP_KEYS, STEP_PATHS, stepIndexOf } from '@/router/steps'
+import { STEP_KEYS, STEP_PATHS, stepIndexOf, type StepKey } from '@/router/steps'
 
 /**
  * Connects the stores and the router to AppShell for one step of the flow. Every view renders
@@ -22,6 +22,13 @@ const props = defineProps<{
   primaryLabel?: string
   /** Disables the primary button until the step is complete. */
   primaryDisabled?: boolean
+  /** Step to open after the primary button; defaults to the next one in the flow. */
+  nextStep?: StepKey
+  /**
+   * Runs when the primary button is pressed, before leaving the step. The step is left only when
+   * it resolves to `true`; while it runs the button shows its busy state.
+   */
+  beforeNext?: () => Promise<boolean>
 }>()
 
 const { t } = useI18n()
@@ -35,10 +42,24 @@ const currentIndex = computed(() => stepIndexOf(route.name))
 const isFirst = computed(() => currentIndex.value === 0)
 const isLast = computed(() => currentIndex.value === STEP_KEYS.length - 1)
 
-/** Moves one step forward; on the last step the primary button restarts the flow. */
-function goNext(): void {
-  const target = isLast.value ? STEP_KEYS[0] : STEP_KEYS[currentIndex.value + 1]
-  void router.push(STEP_PATHS[target])
+/** True while `beforeNext` runs. */
+const busy = ref(false)
+
+/**
+ * Moves forward (to `nextStep`, else the next step); on the last step the primary button
+ * restarts the flow. When `beforeNext` is set it must agree first.
+ */
+async function goNext(): Promise<void> {
+  if (props.beforeNext) {
+    busy.value = true
+    try {
+      if (!(await props.beforeNext())) return
+    } finally {
+      busy.value = false
+    }
+  }
+  const target = props.nextStep ?? (isLast.value ? STEP_KEYS[0] : STEP_KEYS[currentIndex.value + 1])
+  await router.push(STEP_PATHS[target])
 }
 
 /** Moves one step back. */
@@ -61,7 +82,7 @@ function goBack(): void {
     <template v-if="$slots.preview" #preview><slot name="preview" /></template>
     <template #actions>
       <SecondaryButton v-if="!isFirst" @click="goBack">{{ t('actions.back') }}</SecondaryButton>
-      <PrimaryButton :disabled="primaryDisabled" @click="goNext">
+      <PrimaryButton :disabled="primaryDisabled" :loading="busy" @click="goNext">
         {{ props.primaryLabel ?? (isLast ? t('actions.startOver') : t('actions.continue')) }}
       </PrimaryButton>
     </template>

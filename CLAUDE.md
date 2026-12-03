@@ -35,11 +35,19 @@ it into short clips, exactly like the Android app:
 4. **Processing + Results**: progress per clip, cancel, retry failed, play, download, delete,
    "Open folder".
 
-### Storage rule (very important)
-The PC has limited disk space. **Never download the whole video when only parts are needed.**
-Download only the clip ranges (yt-dlp `--download-sections`, with a few seconds of padding for
-clean cuts). Delete temporary files as soon as a clip is done. Show free disk space and refuse
-to start a job that will not fit.
+### Download rule (speed first, storage is not a concern on this PC)
+**Sections are the default** because they are fastest: download only each clip range (yt-dlp
+`--download-sections`, 3 s of padding for clean cuts) and delete the temp file when the clip is done.
+If the chosen clips cover **more than about 40% of the video, or there are more than about 15 clips**,
+download the full video **once** and cut all clips from it. The setting **"Keep downloaded videos"**
+(default off) keeps that full download in `data/cache`, so later clips from the same video need no new
+download. Still check free disk space before a job and refuse to start one that will not fit.
+
+### Reference implementation
+The Android app's source is on this PC at `C:\Users\Lenovo\StudioProjects\OwnClipping`
+(**read only, never change it**). Domain rules (crop path, smoothing, naming, caption segmentation,
+template timing) are ported from there with the same test cases. Style and captions (Tasks 7-8) must
+read the matching Android files first.
 
 ### Hard limits
 - **Local only.** The backend listens on `127.0.0.1` only. No public hosting, no deployment,
@@ -185,7 +193,7 @@ live preview on the right; a step indicator (Source → Clips → Style → Resu
 | 2 | Design system: tokens, all reusable components, Histoire stories | ✅ |
 | 3 | Source step: link + file, metadata without download, preview | ✅ |
 | 4 | Clip Settings: auto split, manual timeline, output formats, crop preview | ✅ |
-| 5 | Processing engine: section download, FFmpeg framing, face tracking, jobs, progress | ⬜ |
+| 5 | Processing engine: section download, FFmpeg framing, face tracking, jobs, progress | ✅ |
 | 6 | Results: progress, play, download, delete, retry, open folder, cleanup | ⬜ |
 | 7 | Style: intro/outro templates with preview | ⬜ |
 | 8 | Captions: faster-whisper, editor, caption styles, .srt | ⬜ |
@@ -197,8 +205,8 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** None (Task 5 is next)
-**Last completed task:** Task 4: Clip Settings (2026-12-03). The Histoire red markers are fixed (playwright packages installed).
+**Current task:** None (Task 6 is next)
+**Last completed task:** Task 5: Processing engine and start of a job (2026-12-03).
 **Overall state:** Skeleton runs end to end. Frontend and backend lint, type-check, tests and build pass.
 
 ### What works now
@@ -228,10 +236,21 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
   `domain/clip_settings.py` and are mirrored in `features/clip-settings/splitMath.ts`; both are tested with
   `shared/clip-split-cases.json`. Frontend: `clipSettingsStore.ts`, `ClipSettingsView` + panels, `PositionSlider`.
   `Source` has `width/height/is_vertical`; vertical videos only offer "Original".
+- Processing engine (Task 5): `POST /api/jobs` (needs a chosen video + saved clip settings), `GET /api/jobs/latest`,
+  `GET /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`, `GET /api/jobs/{id}/events` (SSE), `GET/PUT /api/app-settings`
+  (`keep_downloads`). One job at a time; jobs and clips live in SQLite (migration `0004`) and resume after a restart.
+  Pipeline = list of steps in `app/runtime.py` (`AcquireMedia` -> `FindSpeaker` -> `RenderClip`); **Style and captions
+  add their step there**. Output: `Videos\OwnClipping\<title>_clip<n>.mp4` (env `OWNCLIPPING_OUTPUT_DIR` overrides it, tests
+  use `data/output`). Face detection: MediaPipe Tasks, model downloaded once to `data/models`. Domain ports of the Android
+  CropPath/PlanCropPath/SubjectTracking/VerticalFraming/ClipFileNamer rules are in `domain/crop_path.py`,
+  `vertical_framing.py`, `clip_naming.py`. Frontend: `core/api/jobClient.ts`, `features/results/jobStore.ts` + `ResultsView`
+  (simple progress view), `features/app-settings`, `SwitchField`. "Create N clips" skips the Style step until Task 7.
 - Automated WCAG AA check: `tokens.contrast.test.ts` reads `tokens.css` (light + dark) and asserts 4.5:1 text, 3:1 UI.
 - Data lives in `data/` (db, temp, output, models), git-ignored.
 
 ### Important notes for the next task
+- Pinned backend deps now include `mediapipe`, `numpy`, `opencv-contrib-python`. Real FFmpeg tests (`test_ffmpeg_render_real.py`) skip when ffmpeg is missing.
+- Tests that start the app pass `create_app(settings, runtime)` with fakes from `tests/job_fakes.py`; never run real yt-dlp/FFmpeg in unit tests.
 - Dev URL is http://localhost:5173 (port 80 needs admin rights on Windows).
 - Backend venv: `backend/.venv`; run `.venv\Scripts\ruff`, `mypy`, `pytest`. Use the official `httpx` (pinned) for TestClient; its one Starlette deprecation warning is silenced by a narrow `filterwarnings` entry in `pyproject.toml`. Never add look-alike packages (e.g. `httpx2`).
 - Use the existing components and tokens; never raw colors, spacing or font sizes. New stories wrap each state in `ThemePair`.

@@ -30,7 +30,7 @@ describe('OutputFormatPanel', () => {
     expect(wrapper.emitted('mode')?.[0]).toEqual(['center_crop'])
   })
 
-  it('shows the Left-Right position slider only for center crop', async () => {
+  it('shows the Left-Right position slider for center crop and follow the person', async () => {
     expect(mountPanel().find('input[type="range"]').exists()).toBe(false)
     const wrapper = mountPanel({ mode: 'center_crop', cropPosition: 30 })
     const slider = wrapper.find<HTMLInputElement>('input[type="range"]')
@@ -39,9 +39,11 @@ describe('OutputFormatPanel', () => {
     expect(wrapper.text()).toContain('Right')
     await slider.setValue('80')
     expect(wrapper.emitted('position')?.[0]).toEqual([80])
+    expect(mountPanel({ mode: 'follow_person' }).find('input[type="range"]').exists()).toBe(true)
+    expect(mountPanel({ mode: 'fit_blur' }).find('input[type="range"]').exists()).toBe(false)
   })
 
-  it('explains that the person is found later when Follow the person is chosen', () => {
+  it('explains that the speaker is found later when Follow the person is chosen', () => {
     expect(mountPanel({ mode: 'follow_person' }).text()).toContain('found while the clips are made')
   })
 

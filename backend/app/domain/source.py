@@ -12,6 +12,8 @@ from enum import StrEnum
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from app.domain.vertical_framing import is_already_vertical
+
 
 class SourceKind(StrEnum):
     """Where the video comes from."""
@@ -77,8 +79,8 @@ class Source:
 
     @property
     def is_vertical(self) -> bool:
-        """True when the picture is taller than wide (a phone video); unknown size counts as no."""
-        return bool(self.width and self.height and self.height > self.width)
+        """True for 9:16 or taller (a phone video); an unknown size counts as no."""
+        return is_already_vertical(self.width or 0, self.height or 0)
 
     @property
     def is_clippable(self) -> bool:

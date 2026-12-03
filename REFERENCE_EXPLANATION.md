@@ -2,6 +2,132 @@
 
 Task reports, newest first.
 
+## Task 5: Processing engine and start of a job  (2026-12-03)
+
+### Summary
+Pressing **"Create N clips"** on Clip Settings now really makes the clips. The backend has a job runner
+(one job at a time, state in SQLite, resumes after a restart, cancel cleans up). Per clip it runs a pipeline
+of three steps: **AcquireMedia** (yt-dlp section download with 3 s padding, or the local file in place, or a
+cut from a full download), **FindSpeaker** (only for "Follow the person": MediaPipe face detection every
+400 ms, smoothing ported from the Android app) and **RenderClip** (exact cut, framing to 1080x1920, libx264
+CRF 20 veryfast + AAC). Clips are written to `Videos\OwnClipping\<title>_clip1.mp4`. Progress reaches the
+browser through SSE (max 2 updates/s) and a simple Results screen shows the overall bar, the step, every clip
+and a Cancel button. Style and captions plug in later by adding a step to the list in `app/runtime.py`.
+The disk is checked before a job starts; if it does not fit the job is refused and the numbers are shown.
+Checks: backend ruff, ruff format, mypy, pytest (273) pass; frontend lint, type-check, test (318), build and
+story build (40 stories, 127 variants) pass.
+
+Real runs on this PC (not only fakes): "Me at the zoo" with Follow the person (2 clips, full download because
+the clips cover >40% of a 19 s video; output 1080x1920 h264+aac, and a frame showed the face in the crop);
+a 43-minute YouTube lecture, 3 clips of 30 s as section downloads (about 2 min 10 s in total: roughly 25-35 s
+download plus 10-15 s render per clip, the temp folder was empty afterwards); and a local 1920x1080 file with
+Follow the person (3 clips, the file was untouched, no download). I did not run a full 1-hour video myself:
+the steps are below.
+
+### What was implemented
+- **Domain (pure)**: `vertical_framing.py`, `crop_path.py` (ports of VerticalFraming.kt, CropPath.kt,
+  PlanCropPathUseCase.kt, SubjectTracking.kt with the same test cases: fill gaps, moving average 5, dead zone
+  0.04, max pan 0.25/s, clamp, position offset; plus `simplify_path`), `clip_naming.py` (ClipFileNamer.kt plus
+  Windows rules), `download_plan.py` (padding, mode choice, cache key), `disk_estimate.py`, `job.py`
+  (statuses, steps, errors, percent math, `ProgressThrottle`).
+- **Download mode rule**: sections by default; **one full download** when the clips cover more than 40% of the
+  video or there are more than 15 clips; a cached full download when "Keep downloaded videos" is on.
+  **Keep downloaded videos** (default off, new switch on Clip Settings, stored in the new `app_settings`
+  table): the full download stays in `data/cache` and later jobs for the same video reuse it.
+- **Application**: `clip_pipeline.py` (steps `AcquireMedia`, `FindSpeaker`, `RenderClip`, `ClipPipeline`),
+  `job_runner.py` (prepare media, per-clip failure isolation, finish/cancel/fail, throttled events,
+  cleanup of leftovers), `job_worker.py` (one thread + queue), `job_use_cases.py` (`StartJob`, `GetJob`,
+  `CancelJob`, `ResumeJobs`), `job_ports.py`.
+- **Infrastructure**: `ytdlp_download.py` (subprocess, `--download-sections "*s-e" --force-keyframes-at-cuts`,
+  `-S res:1080,vcodec:h264,acodec:aac`), `ffmpeg_commands.py` + `ffmpeg_render.py` (`-ss` before `-i`,
+  `-progress pipe:1`, threads = cores - 1, below-normal priority, output written as `.part` then renamed),
+  `face_finder.py` (MediaPipe Tasks, model `blaze_face_short_range.tflite` downloaded once to `data/models`,
+  frames from an FFmpeg rawvideo pipe), `job_repository.py`, `event_broker.py`, `disk.py` (free space, Videos
+  folder via the Windows known-folder API), `process.py`, migration `0004`.
+- **API**: `POST /api/jobs`, `GET /api/jobs/latest`, `GET /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`,
+  `GET /api/jobs/{id}/events` (SSE: current state first, heartbeat every 15 s, ends with the job),
+  `GET/PUT /api/app-settings`. Refusals use the usual `{error: {code, detail}}`
+  (`no_source`, `no_settings`, `job_running`, `not_enough_space` with `needed=..;free=..`).
+- **Frontend**: `jobClient.ts` (typed calls + `followJob` over EventSource), `jobStore.ts`,
+  `appSettingsStore.ts`, `SwitchField` component (story, test), `formatBytes`, a real `ResultsView`
+  (overall `ProgressCard`, one `ClipListItem` per clip, Cancel, folder path), `StepScreen` got `beforeNext`
+  and `nextStep`. The Left-Right position slider now also shows for Follow the person.
+
+### Files created
+Backend: `app/domain/{vertical_framing,crop_path,clip_naming,download_plan,disk_estimate,job}.py`,
+`app/application/{job_ports,clip_pipeline,job_runner,job_worker,job_use_cases}.py`,
+`app/infrastructure/{disk,event_broker,face_finder,ffmpeg_commands,ffmpeg_render,job_repository,process,ytdlp_download}.py`,
+`app/infrastructure/migrations/0004_job_columns_and_app_settings.sql`, `app/api/jobs.py`, `app/runtime.py`,
+tests `job_fakes.py`, `test_{vertical_framing,crop_path,clip_naming,job_rules,ffmpeg_commands,ffmpeg_render_real,job_runner,jobs_api}.py`.
+Frontend: `core/api/jobClient(.test).ts`, `core/utils/bytes(.test).ts`, `core/design-system/components/SwitchField(.vue,.story.vue,.test.ts)`,
+`features/results/{jobStore,jobStore.test,ResultsView.test}.ts`, `features/app-settings/appSettingsStore(.test).ts`.
+
+### Files changed
+Backend: `app/config.py` (cache dir, output folder = Videos\OwnClipping, env override `OWNCLIPPING_OUTPUT_DIR`),
+`app/main.py` (runtime, resume, worker start/stop, `JobError` handler), `app/api/schemas.py`,
+`app/domain/{framing,source}.py` (Follow the person preview uses the crop position; vertical test shared),
+`pyproject.toml` (mypy ignore for mediapipe), `requirements.txt` (mediapipe, numpy, opencv-contrib-python pinned),
+`tests/test_clip_settings_api.py`.
+Frontend: `ClipSettingsView.vue` (+test), `OutputFormatPanel.vue` (+test), `ResultsView.vue` (+story),
+`StepScreen.vue`, `tokens.css` (switch sizes), `locales/en.json`, `App.test.ts`.
+Docs: `CLAUDE.md`, this file.
+
+### Design decisions
+- **Sections are exact**: with `--force-keyframes-at-cuts` the downloaded file starts at the requested second
+  (measured: start_time 0, duration 10.000 s for 5-15 s), so the clip offset is simply `clip.start - section_start`.
+  I compared it with and without that flag on a real video: the same picture quality (PSNR about 47 dB), about
+  3 s slower. I kept the flag for guaranteed exact cuts.
+- **yt-dlp and FFmpeg run as subprocesses** so Cancel can kill them and they can run at below-normal priority.
+- **FFmpeg filter size**: the follow-the-person `x` expression is a balanced tree of `if(lt(t,..))` with
+  `clip()` segments after `simplify_path`, because a long chain of terms hits FFmpeg's expression depth limit
+  (found by a real test with 300 keyframes); very long filters are passed with `-/vf file`.
+- **Fit with blur** blurs a 270x480 copy and scales it up, which is much faster than blurring 1080x1920.
+- **No face found** (or the model cannot be downloaded offline) falls back to a center crop with the position
+  offset, and the clip still succeeds.
+- **Resume**: on start, temp files, `*.part` files in output and cache are deleted; clips that were `running`
+  go back to `queued`; finished clips are skipped. A finished clip file is never overwritten (`name (2).mp4`).
+- **Progress**: the job percent is a weighted sum (the up-front full download counts 40%); the throttle never
+  swallows a change of step or clip, and the browser re-reads the job (the truth) when the clip or status changes.
+- **Style step is skipped for now**: "Create N clips" goes straight to Results; the Style step is still in
+  the indicator and will sit between them again in Task 7.
+
+### How to test (step by step on the PC)
+1. `scripts\start.ps1`, open http://localhost:5173. First run only: make sure `backend\.venv` has the new
+   packages (the script installs `requirements.txt`; MediaPipe is about 100 MB).
+2. **1-hour YouTube video**: paste the link on Source, Next. On Clips keep Auto split 30 s, 5 clips, choose
+   "Follow the person" and press **Create 5 clips**. Results opens: the bar shows "Clip 1 of 5 · Downloading
+   the video part", then "Finding the speaker", then "Creating the clip". Expected: only about 36 s are
+   downloaded per clip (check `data\temp` while it runs: small `.mp4` files, never a whole hour), about
+   30-60 s per clip in total on this laptop, and `data\temp` is empty afterwards.
+3. Open `Videos\OwnClipping`: `<title>_clip1.mp4` ... `_clip5.mp4`, each 1080x1920, 30 s, sound in sync, the
+   speaker kept in view. Move the Left-Right slider and make them again to see the offset move the view.
+4. **More than 40% of the video / more than 15 clips**: choose 20 clips: the job makes ONE download first
+   (bar says downloading, then the clips are cut from it) and deletes it at the end.
+5. **Keep downloaded videos**: switch it on, create clips (full download goes to `data\cache`), then create
+   more clips from the same video: no download step is needed. Switch it off and delete `data\cache` to free space.
+6. **Local file**: Source, Choose a file, pick a landscape video, Clips, Create. No download step; the file is
+   not changed or copied.
+7. **Cancel**: press Cancel while a clip is being made: the job turns "Stopped", finished clips stay, no `.part`
+   or temp file is left.
+8. **Resume**: start a job, close the backend window while it runs, start again: the job continues, finished
+   clips are not made twice and half files are gone.
+9. **Disk check**: with a very full disk, Create shows "There is not enough free disk space. X are needed but
+   only Y are free." and nothing is started.
+
+### Known issues / limitations
+- Results is a simple progress view: play, download, delete, retry and "Open folder" are Task 6.
+- Section downloads give no byte progress from yt-dlp, so the download part of a clip shows as "working" and
+  jumps when it ends. A full download shows a real percentage.
+- The face model (about 230 KB) needs internet once; offline the first Follow the person job uses center crop.
+- yt-dlp warns that no JavaScript runtime (deno) is installed; some YouTube formats can then be missing. 1080p
+  worked on the videos I tried; installing deno removes the warning.
+- Cancel with a real yt-dlp/FFmpeg kill is covered by the fake-runner tests and the process helper, not by an
+  automated real-process test. I did not run a full 1-hour video myself.
+- Style, captions and the Style screen are not part of this task.
+
+### Suggested commit message
+feat: processing engine with job runner, section downloads, speaker following and results progress
+
 ## Task 4: Clip Settings  (2026-12-03)
 
 ### Summary

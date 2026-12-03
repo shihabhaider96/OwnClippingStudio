@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from app.application.job_use_cases import snapshot_event
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode, SplitMode
+from app.domain.job import ClipJob, Job, ProgressEvent
 from app.domain.source import Source
 from app.domain.tools import ToolStatus
 
@@ -158,3 +160,98 @@ class CurrentClipSettingsResponse(BaseModel):
     """The saved settings of the current video, or `null` (the frontend then uses defaults)."""
 
     settings: ClipSettingsModel | None
+
+
+class ClipJobResponse(BaseModel):
+    """One clip of a job."""
+
+    position: int
+    start: int
+    end: int
+    status: str
+    step: str | None
+    progress: float
+    output_path: str | None
+    error: str | None
+
+    @classmethod
+    def from_domain(cls, clip: ClipJob) -> ClipJobResponse:
+        """Convert the domain object into its API shape."""
+        return cls(
+            position=clip.position,
+            start=clip.clip.start,
+            end=clip.clip.end,
+            status=clip.status.value,
+            step=clip.step.value if clip.step else None,
+            progress=clip.progress,
+            output_path=clip.output_path,
+            error=clip.error,
+        )
+
+
+class ProgressEventResponse(BaseModel):
+    """One progress update (also the payload of the SSE stream)."""
+
+    job_id: str
+    status: str
+    step: str | None
+    clip_index: int | None
+    clip_count: int
+    percent: float
+    step_percent: float | None
+
+    @classmethod
+    def from_domain(cls, event: ProgressEvent) -> ProgressEventResponse:
+        """Convert the domain object into its API shape."""
+        return cls(
+            job_id=event.job_id,
+            status=event.status.value,
+            step=event.step.value if event.step else None,
+            clip_index=event.clip_index,
+            clip_count=event.clip_count,
+            percent=event.percent,
+            step_percent=event.step_percent,
+        )
+
+
+class JobResponse(BaseModel):
+    """A job with its clips and its current progress."""
+
+    id: str
+    title: str
+    status: str
+    step: str | None
+    error: str | None
+    download_mode: str
+    keep_downloads: bool
+    output_dir: str
+    progress: ProgressEventResponse
+    clips: list[ClipJobResponse]
+
+    @classmethod
+    def from_domain(cls, job: Job, output_dir: str) -> JobResponse:
+        """Convert the domain object into its API shape."""
+        return cls(
+            id=job.id,
+            title=job.source.title,
+            status=job.status.value,
+            step=job.step.value if job.step else None,
+            error=job.error,
+            download_mode=job.download_mode.value,
+            keep_downloads=job.keep_downloads,
+            output_dir=output_dir,
+            progress=ProgressEventResponse.from_domain(snapshot_event(job)),
+            clips=[ClipJobResponse.from_domain(clip) for clip in job.clips],
+        )
+
+
+class CurrentJobResponse(BaseModel):
+    """The latest job, or `null` when none was started yet."""
+
+    job: JobResponse | None
+
+
+class AppSettingsModel(BaseModel):
+    """Settings of the whole app."""
+
+    keep_downloads: bool

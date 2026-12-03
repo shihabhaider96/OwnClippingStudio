@@ -229,7 +229,7 @@ def test_framing_filters() -> None:
     crop = framing_filter(OutputMode.CENTER_CROP, 0, 270, 480)
     assert crop.endswith("crop=270:480:(iw-ow)*0/100:0")
     follow = framing_filter(OutputMode.FOLLOW_PERSON, 0, 270, 480)
-    assert follow.endswith("(iw-ow)*50/100:0")
+    assert follow.endswith("(iw-ow)*0/100:0")
 
 
 def test_frame_command_seeks_before_the_input_and_sends_headers() -> None:

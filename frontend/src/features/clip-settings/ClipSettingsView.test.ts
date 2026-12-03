@@ -3,11 +3,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import * as client from '@/core/api/clipSettingsClient'
+import * as jobs from '@/core/api/jobClient'
 import type { SourceInfo } from '@/core/api/sourceClient'
 import { useSourceStore } from '@/features/source/sourceStore'
 import { createAppI18n } from '@/i18n'
 import { createAppRouter } from '@/router'
 import ClipSettingsView from './ClipSettingsView.vue'
+import { ApiError } from '@/core/api/client'
 
 const video: SourceInfo = {
   id: 'v1',
@@ -27,12 +29,35 @@ const video: SourceInfo = {
   isVertical: false,
 }
 
+/** A job the backend just accepted. */
+const startedJob: jobs.JobData = {
+  id: 'j1',
+  title: 'Talk',
+  status: 'queued',
+  step: null,
+  error: null,
+  downloadMode: 'sections',
+  keepDownloads: false,
+  outputDir: 'C:\\Videos\\OwnClipping',
+  progress: {
+    jobId: 'j1',
+    status: 'queued',
+    step: null,
+    clipIndex: null,
+    clipCount: 4,
+    percent: 0,
+    stepFraction: null,
+  },
+  clips: [],
+}
+
 /** Mounts the screen with real stores, router and texts; `source` is the chosen video. */
 async function mountView(source: SourceInfo | null) {
   const pinia = createPinia()
   setActivePinia(pinia)
   vi.spyOn(client, 'fetchClipSettings').mockResolvedValue(null)
   vi.spyOn(client, 'saveClipSettings').mockImplementation(async (data) => data)
+  vi.spyOn(jobs, 'fetchAppSettings').mockResolvedValue({ keepDownloads: false })
   useSourceStore().source = source
   const router = createAppRouter(createMemoryHistory())
   await router.push('/clips')
@@ -54,10 +79,10 @@ describe('ClipSettingsView', () => {
     expect(wrapper.find('.primary-button').attributes('disabled')).toBeDefined()
   })
 
-  it('shows smart defaults, the live clip list, a summary and one "Next: Style" button', async () => {
+  it('shows smart defaults, the live clip list, a summary and one "Create N clips" button', async () => {
     const wrapper = await mountView(video)
     expect(wrapper.findAll('.primary-button')).toHaveLength(1)
-    expect(wrapper.find('.primary-button').text()).toBe('Next: Style')
+    expect(wrapper.find('.primary-button').text()).toBe('Create 4 clips')
     expect(wrapper.find('.primary-button').attributes('disabled')).toBeUndefined()
     expect(wrapper.text()).toContain('Clip 1: 00:00 – 00:30')
     expect(wrapper.text()).toContain('The last clip is only 0:00:10 long')
@@ -105,5 +130,34 @@ describe('ClipSettingsView', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
     expect(wrapper.find('[role="alert"]').text()).toContain('could not be saved')
+  })
+
+  it('starts the job and opens Results when "Create" is pressed', async () => {
+    const wrapper = await mountView(video)
+    const start = vi.spyOn(jobs, 'startJob').mockResolvedValue(startedJob)
+    vi.spyOn(jobs, 'followJob').mockReturnValue(() => undefined)
+    await wrapper.find('.primary-button').trigger('click')
+    await flushPromises()
+    expect(start).toHaveBeenCalledOnce()
+    expect(wrapper.vm.$router.currentRoute.value.name).toBe('results')
+  })
+
+  it('stays here and explains when the disk is too small', async () => {
+    const wrapper = await mountView(video)
+    vi.spyOn(jobs, 'startJob').mockRejectedValue(
+      new ApiError(507, 'full', 'not_enough_space', 'needed=3221225472;free=1073741824'),
+    )
+    await wrapper.find('.primary-button').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$router.currentRoute.value.name).toBe('clips')
+    expect(wrapper.text()).toContain('3 GB are needed but only 1 GB are free')
+  })
+
+  it('saves the "Keep downloaded videos" switch', async () => {
+    const wrapper = await mountView(video)
+    const save = vi.spyOn(jobs, 'saveAppSettings').mockResolvedValue({ keepDownloads: true })
+    await wrapper.find('input[role="switch"]').setValue(true)
+    await flushPromises()
+    expect(save).toHaveBeenCalledWith({ keepDownloads: true })
   })
 })

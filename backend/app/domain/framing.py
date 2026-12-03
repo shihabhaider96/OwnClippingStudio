@@ -14,7 +14,8 @@ def framing_filter(mode: OutputMode, crop_position: int, width: int, height: int
     * ORIGINAL keeps the picture as it is, only scaled to the canvas height.
     * FIT_BLUR shows the whole picture in the middle over a blurred, enlarged copy of itself.
     * CENTER_CROP fills the canvas; `crop_position` 0 = left edge, 100 = right edge.
-    * FOLLOW_PERSON uses the centre here: the person finder runs only while clips are made.
+    * FOLLOW_PERSON also uses the centre plus the position here: the person finder runs only while
+      clips are made, where the position is added on top of the person's path.
     """
     if mode is OutputMode.ORIGINAL:
         return f"scale=-2:{height}"
@@ -26,8 +27,7 @@ def framing_filter(mode: OutputMode, crop_position: int, width: int, height: int
             f"[foreground]scale={width}:{height}:force_original_aspect_ratio=decrease[sharp];"
             "[blurred][sharp]overlay=(W-w)/2:(H-h)/2"
         )
-    position = crop_position if mode is OutputMode.CENTER_CROP else 50
     return (
         f"scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height}:(iw-ow)*{position}/100:0"
+        f"crop={width}:{height}:(iw-ow)*{crop_position}/100:0"
     )

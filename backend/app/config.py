@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.infrastructure.disk import default_output_dir
+
 HOST = "127.0.0.1"
 PORT = 8000
 
@@ -17,6 +19,8 @@ class Settings:
     """Folders used by the app; everything lives under one data folder that git ignores."""
 
     data_dir: Path
+    # Where finished clips go; `None` means `<data>/output` (used by tests).
+    output_override: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -30,8 +34,13 @@ class Settings:
 
     @property
     def output_dir(self) -> Path:
-        """Finished clips."""
-        return self.data_dir / "output"
+        """Finished clips: the `OwnClipping` folder in the user's Videos folder when running."""
+        return self.output_override or self.data_dir / "output"
+
+    @property
+    def cache_dir(self) -> Path:
+        """Full downloads kept by "Keep downloaded videos"."""
+        return self.data_dir / "cache"
 
     @property
     def models_dir(self) -> Path:
@@ -42,4 +51,8 @@ class Settings:
 def load_settings() -> Settings:
     """Read settings from the environment, defaulting to `<repo>/data`."""
     override = os.environ.get("OWNCLIPPING_DATA_DIR")
-    return Settings(data_dir=Path(override) if override else _REPO_ROOT / "data")
+    output = os.environ.get("OWNCLIPPING_OUTPUT_DIR")
+    return Settings(
+        data_dir=Path(override) if override else _REPO_ROOT / "data",
+        output_override=Path(output) if output else default_output_dir(),
+    )

@@ -4,6 +4,7 @@ import { createMemoryHistory } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import * as client from './core/api/client'
+import * as jobClient from './core/api/jobClient'
 import * as sourceClient from './core/api/sourceClient'
 import { createAppI18n } from './i18n'
 import { createAppRouter } from './router'
@@ -27,6 +28,28 @@ const video: sourceClient.SourceInfo = {
   isVertical: false,
 }
 
+/** What the backend answers when "Create" is pressed (already finished, so Start over is enabled). */
+const finishedJob: jobClient.JobData = {
+  id: 'j1',
+  title: 'Talk',
+  status: 'done',
+  step: null,
+  error: null,
+  downloadMode: 'sections',
+  keepDownloads: false,
+  outputDir: 'D:/Videos/OwnClipping',
+  progress: {
+    jobId: 'j1',
+    status: 'done',
+    step: null,
+    clipIndex: null,
+    clipCount: 1,
+    percent: 100,
+    stepFraction: null,
+  },
+  clips: [],
+}
+
 /** Mounts the whole app on a given path with the backend mocked as healthy. */
 async function mountAt(path: string) {
   vi.spyOn(client, 'fetchHealth').mockResolvedValue({ status: 'ok', tools: {} })
@@ -46,9 +69,11 @@ describe('App', () => {
     expect(wrapper.find('[aria-current="step"]').text()).toContain('Source')
   })
 
-  it('walks through all four steps with the single primary button', async () => {
+  it('walks from the video to the results; "Create" starts the job and skips Style for now', async () => {
+    vi.spyOn(jobClient, 'startJob').mockResolvedValue(finishedJob)
+    vi.spyOn(jobClient, 'fetchAppSettings').mockResolvedValue({ keepDownloads: false })
     const { wrapper, router } = await mountAt('/source')
-    for (const expected of ['/clips', '/style', '/results']) {
+    for (const expected of ['/clips', '/results']) {
       await wrapper.find('.primary-button').trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.path).toBe(expected)
