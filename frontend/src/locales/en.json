@@ -1,6 +1,7 @@
 {
   "app": {
-    "name": "OwnClipping Studio"
+    "name": "OwnClipping Studio",
+    "skipToContent": "Skip to content"
   },
   "steps": {
     "label": "Progress",
@@ -24,12 +25,212 @@
   },
   "source": {
     "title": "Choose a video",
-    "description": "Paste a link or pick a file. Link and file selection arrive in a later task.",
-    "permissionNote": "Only use videos you own or have permission to use."
+    "description": "Paste a link to a video, or use a file from your PC. Nothing is downloaded yet.",
+    "linkLabel": "Paste a video link",
+    "linkPlaceholder": "https://www.youtube.com/watch?v=...",
+    "linkHint": "Press Enter or click outside the field to check the link.",
+    "paste": "Paste",
+    "pasteBlocked": "The browser did not allow reading the clipboard. Paste with Ctrl+V instead.",
+    "useFile": "Use a file from my PC",
+    "or": "or",
+    "permissionNote": "Only use videos you own or have permission to use.",
+    "next": "Next: Choose clips",
+    "reading": "Reading video details…",
+    "picking": "Choose a video in the window that opened.",
+    "chooseAnother": "Choose another video",
+    "channel": "By {channel}",
+    "fromFile": "File on this PC",
+    "durationLabel": "Length",
+    "heights": "Up to {height}p",
+    "live": {
+      "is_live": "Live now",
+      "is_upcoming": "Not started yet",
+      "post_live": "Stream just ended, still processing",
+      "was_live": "Finished live stream"
+    },
+    "stillLive": "This stream is still live. Clips can be made after it ends.",
+    "updatedYtDlp": "yt-dlp was updated to version {version}.",
+    "preview": {
+      "title": "Preview",
+      "empty": "Watch the video here to find the moments you want.",
+      "embedTitle": "Video preview: {title}",
+      "noPlayer": "A preview player is not available for this site. You can still make clips from this link."
+    },
+    "errors": {
+      "technicalDetails": "Technical details",
+      "tryAgain": "Try again",
+      "updateYtDlp": "Update yt-dlp",
+      "updating": "Updating…",
+      "invalid_link": {
+        "title": "That does not look like a video link",
+        "fix": "Paste the full address from your browser's address bar, starting with https://."
+      },
+      "unavailable": {
+        "title": "This video is private or was removed",
+        "fix": "Check that the video still plays in your browser. For a private video, ask the owner to make it public or unlisted, or use a file from your PC."
+      },
+      "login_required": {
+        "title": "This video needs a login, which this app does not use",
+        "fix": "Choose a video that plays without signing in, or use a file from your PC."
+      },
+      "unsupported_site": {
+        "title": "This site is not supported",
+        "fix": "Try a link from another site, or use a file from your PC."
+      },
+      "not_started": {
+        "title": "This video has not started yet",
+        "fix": "Come back after the stream or premiere has ended."
+      },
+      "no_internet": {
+        "title": "No internet connection",
+        "fix": "Check your connection and try again."
+      },
+      "ytdlp_outdated": {
+        "title": "The video reader is out of date",
+        "fix": "Websites change often. Update yt-dlp, then the link is read again."
+      },
+      "file_not_found": {
+        "title": "That file could not be found",
+        "fix": "It may have been moved or deleted. Choose the file again."
+      },
+      "not_a_video": {
+        "title": "That file is not a video",
+        "fix": "Choose a video file such as .mp4, .mkv or .mov."
+      },
+      "update_failed": {
+        "title": "yt-dlp could not be updated",
+        "fix": "Check your internet connection and try again."
+      },
+      "unknown": {
+        "title": "Something went wrong reading this video",
+        "fix": "Try again. If it keeps failing, update yt-dlp or use another link."
+      },
+      "backend_unreachable": {
+        "title": "The app's backend is not running",
+        "fix": "Start the app with scripts/start.ps1, then try again."
+      }
+    }
   },
   "clipSettings": {
     "title": "Clip settings",
-    "description": "Auto split, manual timeline and output format will be configured here."
+    "description": "Choose how the video is cut and how the clips look.",
+    "next": "Next: Style",
+    "empty": {
+      "title": "Choose a video first",
+      "description": "Go back and paste a link or pick a file. Then you can set up your clips here."
+    },
+    "mode": {
+      "label": "How should the clips be made?",
+      "auto": "Auto split",
+      "manual": "Manual",
+      "autoHint": "The app cuts equal clips one after another.",
+      "manualHint": "You choose the start and end of every clip."
+    },
+    "auto": {
+      "lengthLabel": "How long should each clip be?",
+      "lengthHint": "Clips follow each other, starting at the start point.",
+      "lengthOption": "{seconds}s",
+      "custom": "Custom",
+      "customLabel": "Custom length",
+      "customHint": "Type seconds, m:ss or h:mm:ss. It must be shorter than the video.",
+      "countLabel": "How many clips?",
+      "countHint": "Only numbers that fit in this video are shown.",
+      "stepperLabel": "Number of clips",
+      "useAll": "Use all ({count})",
+      "limit": "At most {max} clips are possible.",
+      "advanced": "Advanced",
+      "startLabel": "Start from",
+      "startHint": "The first clip begins here."
+    },
+    "list": {
+      "title": "Your clips",
+      "item": "Clip {n}: {start} – {end}",
+      "more": "{count} more clip | {count} more clips",
+      "shortWarning": "The last clip is only {length} long, shorter than the others."
+    },
+    "manual": {
+      "listTitle": "Your clips",
+      "add": "Add clip",
+      "edit": "Edit",
+      "delete": "Delete",
+      "seekHint": "Select a clip to jump the preview to its start.",
+      "empty": "No clips yet. Add one to begin.",
+      "maxReached": "You reached the limit of {max} clips.",
+      "editing": "Editing clip {n}",
+      "timelineLabel": "Clip {n} range",
+      "start": "Start",
+      "end": "End",
+      "startHint": "Where the clip begins.",
+      "endHint": "Where the clip ends.",
+      "clipLabel": "Select clip {n}, {start} to {end}",
+      "deleteLabel": "Delete clip {n}",
+      "editLabel": "Edit clip {n}",
+      "deleteTitle": "Delete this clip?",
+      "deleteMessage": "Clip {n} will be removed from the list. You can add it again later.",
+      "deleteConfirm": "Delete clip",
+      "deleteCancel": "Keep clip",
+      "errors": {
+        "clip_not_before_end": "The end must be after the start.",
+        "clip_out_of_range": "The clip must stay inside the video."
+      }
+    },
+    "output": {
+      "title": "Output format",
+      "description": "Choose how each clip is framed for a vertical screen.",
+      "label": "Output format",
+      "original": {
+        "title": "Original",
+        "hint": "Keeps the video as it is."
+      },
+      "fit_blur": {
+        "title": "Fit with blur",
+        "hint": "Shows the whole picture over a blurred copy of itself."
+      },
+      "follow_person": {
+        "title": "Follow the person",
+        "hint": "Fills the screen and keeps the speaker in view."
+      },
+      "center_crop": {
+        "title": "Center crop",
+        "hint": "Fills the screen by cutting the sides."
+      },
+      "position": {
+        "label": "Crop position",
+        "left": "Left",
+        "right": "Right",
+        "hint": "Choose which part of the picture stays visible.",
+        "valueText": "{percent} percent from the left"
+      },
+      "followNote": "The preview shows the center. The person is found while the clips are made.",
+      "verticalSource": "This video is already vertical, so it keeps its shape. The vertical options are hidden."
+    },
+    "frame": {
+      "title": "First clip as it will look",
+      "loading": "Loading picture…",
+      "failed": "The picture could not be made. Your clips will still work.",
+      "alt": "Still of the first clip, {mode}",
+      "atTime": "Taken at {time}"
+    },
+    "summary": {
+      "auto": "{count} clip of {length}, {format} | {count} clips of {length} each, {format}",
+      "manual": "{count} clip, {total} in total, {format} | {count} clips, {total} in total, {format}",
+      "none": "Add at least one clip to continue."
+    },
+    "errors": {
+      "saveTitle": "Your settings could not be saved.",
+      "no_source": "The video changed. Go back and choose it again.",
+      "no_clips": "Add at least one clip.",
+      "too_many_clips": "There are too many clips. Delete some.",
+      "bad_length": "The clip length does not fit this video.",
+      "bad_count": "That many clips do not fit this video.",
+      "bad_start": "The start point must be inside the video.",
+      "clip_not_before_end": "A clip must end after it starts.",
+      "clip_out_of_range": "A clip goes outside the video.",
+      "bad_crop_position": "The crop position is not valid.",
+      "vertical_mode_on_vertical_source": "This video is already vertical. Choose Original.",
+      "unknown": "Something went wrong. Try again.",
+      "backend_unreachable": "The app could not reach its local server. Check that it is running."
+    }
   },
   "style": {
     "title": "Style",
@@ -38,5 +239,27 @@
   "results": {
     "title": "Results",
     "description": "Progress and finished clips will appear here."
+  },
+  "theme": {
+    "toDark": "Switch to dark theme",
+    "toLight": "Switch to light theme"
+  },
+  "timeInput": {
+    "hint": "Format h:mm:ss",
+    "invalid": "Use the format h:mm:ss, for example 0:01:30.",
+    "tooLate": "That is past the end of the video. Enter a time up to {max}."
+  },
+  "numberStepper": {
+    "decrease": "Decrease {label}",
+    "increase": "Increase {label}"
+  },
+  "timeline": {
+    "start": "Start",
+    "end": "End",
+    "length": "Length {time}"
+  },
+  "preview": {
+    "title": "Preview",
+    "description": "A large live preview of your video appears here."
   }
 }

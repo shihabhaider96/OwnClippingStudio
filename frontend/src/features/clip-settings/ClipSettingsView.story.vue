@@ -4,7 +4,7 @@ import ClipSettingsView from './ClipSettingsView.vue'
 
 <template>
   <Story title="Features/ClipSettingsView">
-    <Variant title="Placeholder">
+    <Variant title="No video chosen yet">
       <ClipSettingsView />
     </Variant>
   </Story>

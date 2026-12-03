@@ -1,0 +1,101 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import AppCard from '@/core/design-system/components/AppCard.vue'
+import TextButton from '@/core/design-system/components/TextButton.vue'
+import VideoThumbnail from '@/core/design-system/components/VideoThumbnail.vue'
+import type { SourceInfo } from '@/core/api/sourceClient'
+import { formatTime } from '@/core/utils/time'
+
+const props = defineProps<{
+  /** The chosen video. */
+  source: SourceInfo
+}>()
+
+defineEmits<{
+  /** Fired when the person wants to pick a different video. */
+  (e: 'change'): void
+}>()
+
+const { t } = useI18n()
+
+/** Where the video comes from: channel name for links, a fixed label for local files. */
+const origin = computed(() =>
+  props.source.kind === 'file'
+    ? t('source.fromFile')
+    : props.source.channel
+      ? t('source.channel', { channel: props.source.channel })
+      : null,
+)
+
+/** Live state text; empty for a normal video. */
+const liveLabel = computed(() =>
+  props.source.liveStatus === 'not_live' ? null : t(`source.live.${props.source.liveStatus}`),
+)
+</script>
+
+<template>
+  <AppCard class="source-card">
+    <div class="source-card__body">
+      <div class="source-card__thumbnail">
+        <VideoThumbnail
+          :src="source.thumbnailUrl"
+          :alt="source.title"
+          :duration-seconds="source.durationSeconds ?? undefined"
+        />
+      </div>
+      <div class="source-card__text">
+        <h2 class="source-card__title">{{ source.title }}</h2>
+        <p v-if="origin" class="source-card__meta">{{ origin }}</p>
+        <p v-if="source.durationSeconds !== null" class="source-card__meta">
+          {{ t('source.durationLabel') }} {{ formatTime(source.durationSeconds) }}
+        </p>
+        <p v-if="liveLabel" class="source-card__live">{{ liveLabel }}</p>
+      </div>
+    </div>
+    <div class="source-card__actions">
+      <TextButton @click="$emit('change')">{{ t('source.chooseAnother') }}</TextButton>
+    </div>
+  </AppCard>
+</template>
+
+<style scoped>
+.source-card__body {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+.source-card__thumbnail {
+  flex: none;
+  width: calc(var(--size-thumbnail-sm) * 1.5);
+}
+
+.source-card__text {
+  min-width: 0;
+}
+
+.source-card__title {
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.source-card__meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.source-card__live {
+  margin-top: var(--space-1);
+  color: var(--color-warning);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.source-card__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+</style>

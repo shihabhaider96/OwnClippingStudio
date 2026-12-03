@@ -1,20 +1,58 @@
-/* Design tokens: the only place where raw colors, spacing, radii and type sizes are defined.
-   Light is the default; dark applies via the OS setting or an explicit `dark` class
-   (Histoire toggles that class). An explicit `light` class wins over the OS setting. */
-:root {
-  --color-bg: #f6f7f9;
-  --color-surface: #ffffff;
-  --color-surface-muted: #eceef2;
-  --color-border: #d5d9e0;
-  --color-text: #1a1d23;
-  --color-text-muted: #4d5563;
-  --color-primary: #4338ca;
-  --color-primary-hover: #3730a3;
-  --color-on-primary: #ffffff;
-  --color-success: #15803d;
-  --color-danger: #b91c1c;
-  --color-focus: #4338ca;
+/* Design tokens: the only place where raw colors, spacing, radii, shadows and type sizes live.
 
+   Themes: every color is written once as `light-dark(<light>, <dark>)`. The `color-scheme`
+   property decides which half applies: the OS setting by default, or an explicit `light` /
+   `dark` class (set by the theme toggle and by Histoire). Classes also work on nested
+   elements, so one page can show both themes side by side.
+
+   Contrast (WCAG AA): text colors reach 4.5:1 on --color-surface and --color-bg in both themes;
+   status colors are used for text/icons only on surfaces, soft backgrounds carry normal text. */
+:root {
+  color-scheme: light dark;
+}
+
+:root.light,
+.light {
+  color-scheme: light;
+}
+
+:root.dark,
+.dark {
+  color-scheme: dark;
+}
+
+:root {
+  /* Surfaces and text */
+  --color-bg: light-dark(#f6f7f9, #12141a);
+  --color-surface: light-dark(#ffffff, #1c1f27);
+  --color-surface-muted: light-dark(#eceef2, #262a35);
+  --color-border: light-dark(#d5d9e0, #373c4a);
+  --color-border-strong: light-dark(#838b9c, #7c8396);
+  --color-text: light-dark(#1a1d23, #eef0f5);
+  --color-text-muted: light-dark(#4d5563, #b4bac8);
+  --color-overlay: light-dark(rgb(15 17 23 / 0.5), rgb(0 0 0 / 0.65));
+  /* Badges drawn on top of images (thumbnails): same in both themes, always readable. */
+  --color-scrim: rgb(0 0 0 / 0.75);
+  --color-on-scrim: #ffffff;
+
+  /* Brand (indigo) */
+  --color-primary: light-dark(#4338ca, #a5b4fc);
+  --color-primary-hover: light-dark(#3730a3, #c7d2fe);
+  --color-primary-soft: light-dark(#e0e7ff, #2a2d4d);
+  --color-on-primary: light-dark(#ffffff, #14162b);
+  --color-focus: light-dark(#4338ca, #c7d2fe);
+
+  /* Status: strong color for text/icons/borders, soft color for backgrounds */
+  --color-success: light-dark(#15803d, #4ade80);
+  --color-success-soft: light-dark(#dcfce7, #17301f);
+  --color-warning: light-dark(#b45309, #fbbf24);
+  --color-warning-soft: light-dark(#fef3c7, #352a10);
+  --color-danger: light-dark(#b91c1c, #f87171);
+  --color-danger-soft: light-dark(#fee2e2, #3a1a1c);
+  --color-info: light-dark(#4338ca, #a5b4fc);
+  --color-info-soft: light-dark(#e0e7ff, #2a2d4d);
+
+  /* Spacing scale */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -23,55 +61,60 @@
   --space-6: 2rem;
   --space-7: 3rem;
 
+  /* Radius */
   --radius-sm: 0.375rem;
   --radius-md: 0.625rem;
+  --radius-lg: 1rem;
   --radius-pill: 999px;
 
+  /* Shadows */
+  --shadow-color: light-dark(rgb(26 29 35 / 0.12), rgb(0 0 0 / 0.5));
+  --shadow-sm: 0 1px 2px var(--shadow-color);
+  --shadow-md: 0 4px 12px var(--shadow-color);
+  --shadow-lg: 0 12px 32px var(--shadow-color);
+  --shadow-up: 0 -2px 8px var(--shadow-color);
+
+  /* Type scale (system font stack: no download, native look on Windows) */
   --font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-family-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-md: 1rem;
   --font-size-lg: 1.25rem;
   --font-size-xl: 1.75rem;
   --font-weight-regular: 400;
   --font-weight-semibold: 600;
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
 
+  /* Sizes */
   --size-control: 2.75rem;
+  --size-control-sm: 2rem;
   --size-step-dot: 2rem;
-  --size-content-max: 72rem;
+  --size-icon: 1.25rem;
+  --size-spinner: 1.5rem;
+  --size-thumb: 1.5rem;
+  --size-track: 0.5rem;
+  --size-thumbnail-sm: 7rem;
+  --size-frame-vertical: 15rem;
+  --size-content-max: 80rem;
+  --size-dialog-max: 28rem;
+  --size-field-narrow: 8rem;
   --border-width: 1px;
+  --border-width-strong: 2px;
+
+  /* Focus ring (visible on every theme) */
   --focus-ring-width: 3px;
   --focus-ring-offset: 2px;
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-spin: 900ms;
 }
 
-:root.dark,
-.dark {
-  --color-bg: #12141a;
-  --color-surface: #1c1f27;
-  --color-surface-muted: #262a35;
-  --color-border: #373c4a;
-  --color-text: #eef0f5;
-  --color-text-muted: #b4bac8;
-  --color-primary: #a5b4fc;
-  --color-primary-hover: #c7d2fe;
-  --color-on-primary: #14162b;
-  --color-success: #4ade80;
-  --color-danger: #f87171;
-  --color-focus: #c7d2fe;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    --color-bg: #12141a;
-    --color-surface: #1c1f27;
-    --color-surface-muted: #262a35;
-    --color-border: #373c4a;
-    --color-text: #eef0f5;
-    --color-text-muted: #b4bac8;
-    --color-primary: #a5b4fc;
-    --color-primary-hover: #c7d2fe;
-    --color-on-primary: #14162b;
-    --color-success: #4ade80;
-    --color-danger: #f87171;
-    --color-focus: #c7d2fe;
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-spin: 2400ms;
   }
 }

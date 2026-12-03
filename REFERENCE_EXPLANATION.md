@@ -2,6 +2,286 @@
 
 Task reports, newest first.
 
+## Task 4: Clip Settings  (2026-12-03)
+
+### Summary
+The Clip Settings step works end to end. **Auto split** (length chips 15/30/45/60/90s + Custom h:mm:ss,
+count chips 2/5/10/15/20 + stepper + "Use all (X)", "Start from" under Advanced, live list "Clip 1: 00:00 – 00:30"
+with first 6 + "N more" and a warning when the last clip is shorter) and **Manual** (a timeline of the whole
+video with two draggable handles plus h:mm:ss fields; add, edit, delete with confirm; selecting a clip seeks
+the preview player to its start). **Output format** cards (Original, Fit with blur default, Follow the person,
+Center crop + Left-Right slider) with a 9:16 still of the first clip made by the backend with ONE ffmpeg frame
+grab from the stream URL (no download). A vertical source hides the vertical modes and says why. A summary
+line and the one primary button "Next: Style". Settings are saved in SQLite and survive a reload. The split
+rules live in the backend domain and are mirrored in a small TS module; both run the same shared test cases.
+I also installed the two Histoire packages you approved: **the red markers are gone** (checked below).
+Checks: backend ruff, mypy, pytest (158) pass; frontend lint, type-check, test (280), build and story build
+(39 stories, 119 variants) pass. I ran the real backend with a real YouTube link: it returned a correct 9:16
+blurred-fit picture (~14 KB), and saved settings were read back.
+
+### What was implemented
+- **Domain** (`app/domain/clip_settings.py`): `ClipSettings`, `ClipRange`, `SplitMode`, `OutputMode`, split
+  math (`visible_lengths`, `resolve_length`, `available_clip_count`, `max_clip_count`, `visible_counts`,
+  `resolve_count`, `split_clips`, `last_clip_is_short`, `manual_clip_error`), `validate_settings` with coded
+  `SettingsError`. `app/domain/framing.py` builds the FFmpeg filter text of each output mode (pure strings).
+- **Use cases** (`clip_settings_use_cases.py`): `GetClipSettings`, `SaveClipSettings`, `GrabPreviewFrame`.
+  Settings are returned only for the video they were made for; a new video starts with defaults.
+- **Infrastructure**: SQLite repository (migration `0003_create_clip_settings.sql`), `ffmpeg_frame.py` (one
+  frame, `-ss` before `-i`, HTTP headers passed on), `ytdlp_stream.py` (finds a direct stream URL without
+  downloading; cached for 20 minutes so slider changes stay fast).
+- **API**: `GET/PUT /api/clip-settings`, `GET /api/preview/frame?seconds&mode&position` (JPEG). Errors are
+  `{error:{code,detail}}` (`no_source` 409, other settings codes 422, `preview_failed` 502).
+- **Source** now also knows `width`, `height`, `is_vertical` (yt-dlp or ffprobe, rotation flags respected).
+- **Frontend**: `clipSettingsClient.ts`, `splitMath.ts`, `clipSettingsStore.ts` (follows the chosen video,
+  normalizes every change, debounced save), `ClipSettingsView`, `AutoSplitPanel`, `ClipRangeList`,
+  `ManualClipsPanel`, `OutputFormatPanel`, `OutputFramePreview`, new design-system `PositionSlider`,
+  `SourcePreview` can seek (local video directly, YouTube via the official player's message API).
+- **Shared test cases**: `shared/clip-split-cases.json` is read by pytest and vitest.
+- **Histoire red markers**: installed `@vitest/browser-playwright@5.1.2`, `playwright@1.65.2` (exact pins) and
+  Chromium.
+
+### Files created
+- Backend: `app/domain/clip_settings.py`, `app/domain/framing.py`, `app/application/preview_ports.py`,
+  `app/application/clip_settings_use_cases.py`, `app/infrastructure/clip_settings_repository.py`,
+  `ffmpeg_frame.py`, `ytdlp_stream.py`, `migrations/0003_create_clip_settings.sql`, `app/api/clip_settings.py`;
+  tests `test_clip_settings_domain.py`, `test_clip_settings_api.py`, `test_ffmpeg_frame_real.py` (runs real
+  ffmpeg on all four modes; skipped if ffmpeg is missing).
+- `shared/clip-split-cases.json`.
+- Frontend: `core/api/clipSettingsClient.ts` (+test), `core/design-system/components/PositionSlider.vue`
+  (+story, +test), `features/clip-settings/` `splitMath.ts`, `clipSettingsStore.ts`, `useDebouncedValue.ts`
+  (+tests), `components/` `AutoSplitPanel`, `ClipRangeList`, `ManualClipsPanel`, `OutputFormatPanel`,
+  `OutputFramePreview` (each with story in light and dark, and tests), `ClipSettingsView.test.ts`.
+
+### Files changed
+- Backend: `domain/source.py` (width/height/is_vertical), `source_ports.py`, `source_use_cases.py`,
+  `media_probe.py`, `api/schemas.py`, `main.py`.
+- Frontend: `ClipSettingsView.vue` and its story, `SourcePreview.vue` (seek, `enablejsapi=1`),
+  `sourceClient.ts` (+ fixtures in tests and stories), `core/utils/time.ts` (`formatClipTime`),
+  `tokens.css` (`--size-frame-vertical`), `tokens.contrast.test.ts` (danger text on the soft indigo),
+  `locales/en.json` (`clipSettings.*`), `package.json` and lock file (two dev packages).
+- `CLAUDE.md` (status, roadmap).
+
+### Design decisions
+- **Math choices** (the Android source was not available, so I followed your description): a shorter last
+  clip counts as a clip, so a 100 s video at 30 s gives 4 clips (the last 10 s, with the warning). A preset
+  is hidden when it is not shorter than the video; custom lengths are limited to 1 s .. video length. Counts
+  that do not fit are hidden; the cap is 100. Times are whole seconds.
+- **One truth for rules**: backend domain validates on save; the TS mirror only gives instant feedback. Both
+  pass the same JSON cases, so they cannot drift apart.
+- **Settings belong to one video.** A new video resets them; saving is refused (409) if the video changed.
+- **Preview cost**: one frame per picture, a 20 minute address cache, and the browser waits 300 ms after the
+  last slider move before asking. Preview is 270x480, small and fast.
+- **Follow the person**: person finding belongs to Task 5, so the preview shows the center and says so.
+- **Center crop position** is shown only for Center crop (the only mode it changes).
+- **New base component `PositionSlider`** (a labelled 0-100 slider) because no existing component fit; the
+  timeline for manual clips reuses `TimelineRange`.
+
+### How to test (step by step on the PC)
+1. `scripts\start.ps1`, open http://localhost:5173, choose a video on the Source step (a YouTube link, or a file).
+2. Press "Next: Choose clips" to reach Clip settings. Check the defaults: 30s chip chosen, 5 clips, Fit with blur.
+3. Try the length chips and Custom (type `0:00:40`); hidden presets for a short video; the count chips, stepper
+   and "Use all (X)"; open Advanced and set "Start from". Check the list "Clip 1: 00:00 – 00:30", "N more",
+   and the warning when the last clip is shorter.
+4. Switch to Manual: drag the two handles, type times, add a clip, select clips (the player jumps to their start),
+   delete one (a confirm dialog appears).
+5. Choose each output format; Center crop shows the Left-Right slider and the picture on the right updates.
+6. Reload the page: the settings are still there. Choose another video: they start fresh.
+7. With a phone (vertical) video file: only "Original" is offered with an explanation.
+8. Histoire: `npm run story:dev` in `frontend`: the sidebar circles are grey, no red marks.
+
+### Known issues / limitations
+- I did not click through the UI in a real browser; behaviour is covered by component tests and a real backend run.
+- The YouTube seek (sent as a message to the official player) is tested only with a mock; please check that
+  selecting a manual clip jumps the embedded player. Other sites show only a thumbnail, so there is nothing to seek.
+- The preview picture for a link needs internet and takes a few seconds the first time (yt-dlp must find the address).
+- "Follow the person" shows the center until Task 5 adds person finding.
+- Histoire check: I read the colors of all 59 sidebar status icons in headless Chrome (all the same grey) and
+  found no "Test collection failed" message; I did not open the Tests pane by hand.
+
+### Suggested commit message
+```
+feat: clip settings step with auto split, manual timeline, output formats and frame preview
+```
+
+## Task 3: Source step  (2026-12-03)
+
+### Summary
+The Source step works end to end: paste a link (or use the Paste button), or pick a file from the PC
+through a native file dialog. The backend reads title, channel, duration, thumbnail, live state and formats
+with yt-dlp **without downloading anything**; the UI shows a loading state, then a video card and a preview
+(YouTube's official embedded player, or the local file in a `<video>`). The chosen video is stored in SQLite,
+so a reload keeps it. I also added the automated contrast test (one real failure found and fixed) and fixed
+the ConfirmDialog stories. The Histoire red-circle cause was found here and fixed in Task 4 (see "Histoire red circle").
+Checks: backend ruff, mypy, pytest (80) pass; frontend lint, type-check, test (163), build and story build
+(33 stories, 99 variants) pass. The real backend was started and tested with a real YouTube link, a removed
+video, a bad link, a generic page, a real mp4 (range streaming) and a non-video file.
+
+### What was implemented
+- **Domain** (`app/domain/source.py`): `Source`, `LiveStatus`, `SourceErrorCode`, `SourceError`, link cleaning
+  (`normalize_link`), YouTube id parsing, `classify_ytdlp_error` (maps yt-dlp messages to codes), and
+  `source_from_info` (yt-dlp dict to `Source`). `is_clippable` is false while a stream is live, upcoming or
+  still processing; a finished live stream (`was_live`) is a normal video.
+- **Use cases**: `ReadLinkMetadata`, `RegisterLocalFile`, `GetCurrentSource`, `ClearSource`, `UpdateYtDlp`
+  (ports in `source_ports.py`).
+- **Infrastructure**: yt-dlp wrapper (`download=False`, `skip_download`, `noplaylist`), ffprobe probe,
+  pip-based yt-dlp updater, tkinter file dialog, SQLite repository (migration `0002_create_source_session.sql`,
+  one row).
+- **API**: see CLAUDE.md "What works now". Errors: `{error: {code, detail}}` with a status per code.
+- **Frontend**: `sourceClient.ts` + shared `requestJson` (typed errors, unreachable backend code),
+  `sourceStore` (link text, source, phase, error, yt-dlp update; ignores slow stale answers), `SourceView`
+  with `LinkInput`, `SourceCard`, `SourcePreview`, `SourceErrorState`. Primary button "Next: Choose clips",
+  disabled until the video is ready; a live stream shows "This stream is still live. Clips can be made after it ends."
+  Friendly title and fix text for every error code (invalid link, private/removed, login required, unsupported
+  site, no internet, outdated yt-dlp with an "Update yt-dlp" button that updates and re-reads the link, and more).
+- **Contrast test**: `tokens.contrast.test.ts` + `contrast.ts` read `tokens.css`, both themes, 77 pairs:
+  text 4.5:1 on every surface it is used on, 3:1 for borders, focus ring, icons and progress bars, plus the
+  thumbnail badge. It found one real failure: light `--color-border-strong` on the page background was 2.91:1;
+  changed `#8a92a3` to `#838b9c` (3.19:1). Decorative `--color-border` is intentionally not asserted.
+- **ConfirmDialog stories**: a native `<dialog>` opens in the browser top layer, so only one can be open at a
+  time. The visible box is now its own component, `ConfirmDialogPanel`, which the real dialog contains. The
+  stories draw the panel inline: default and destructive, each in light and dark side by side. One extra
+  variant keeps a real interactive modal.
+
+### Histoire red circle
+- **What it means:** the red filled circle with an x is Histoire's "tests failing" marker. Histoire 1.0
+  has a Tests pane that tries to collect story tests when it connects, using Vitest browser mode. That needs
+  the packages `@vitest/browser-playwright` and `playwright` (and a Chromium). They are not installed, so
+  collection fails with `HistoireSdkError: histoire test runs stories in a browser and requires
+  @vitest/browser-playwright and playwright` and every variant (74 then, 99 now) is marked "failed to collect".
+  I confirmed this by running `histoire dev` and driving it with headless Chrome ("Test collection failed",
+  "Needs attention 74"). It is not a render error: all stories render and `story:build` succeeds.
+- **Fix:** applied in Task 4 (the two packages and Chromium were installed after your OK); the red marks are gone.
+
+### Files created
+Backend: `app/domain/source.py`, `app/application/source_ports.py`, `source_use_cases.py`,
+`app/infrastructure/ytdlp_reader.py`, `media_probe.py`, `ytdlp_update.py`, `file_picker.py`,
+`source_repository.py`, `migrations/0002_create_source_session.sql`, `app/api/source.py`,
+tests `test_source_domain.py`, `test_source_use_cases.py`, `test_source_infrastructure.py`, `test_source_api.py`.
+Frontend: `core/api/sourceClient.ts` (+ test), `core/design-system/contrast.ts`, `tokens.contrast.test.ts`,
+`components/ConfirmDialogPanel.vue`, `features/source/sourceStore.ts` (+ test), `SourceView.test.ts`,
+`features/source/components/` (LinkInput, SourceCard, SourcePreview, SourceErrorState with stories; tests for
+LinkInput and SourcePreview).
+
+### Files changed
+Backend: `app/main.py` (router, error handler, settings in app state), `app/api/schemas.py`, `pyproject.toml`
+(mypy override for yt_dlp, test lint ignores). Frontend: `core/api/client.ts` (shared `requestJson`),
+`App.vue` (restores the source on load), `App.test.ts`, `SourceView.vue` and story, `StepScreen.vue`
+(`primaryLabel`, `primaryDisabled`), `TextField.vue` (`large`), `ConfirmDialog.vue` and story, `tokens.css`,
+`locales/en.json`, `CLAUDE.md`.
+
+### Design decisions
+- **Local file = native dialog, not upload.** A browser file input hides the real path, and uploading would
+  copy a possibly huge file. The backend runs on this PC, so it opens the Windows file dialog (tkinter) and
+  uses the file in place. A path-based endpoint exists too (used by tests).
+- **Preview of local files** goes through `GET /api/source/file`, which serves only the registered file with
+  range support. Browsers play mp4/webm/mov; other containers (mkv, avi) may not preview, but clips can still
+  be made from them later.
+- **Metadata read is a normal request**, not a job: a few seconds at most and no heavy work. The job runner
+  arrives in Task 5. Handlers are plain `def`, so FastAPI uses worker threads.
+- **yt-dlp update** runs pip in the app's venv and then drops yt-dlp from `sys.modules`, so the new version
+  is used without a restart. `requirements.txt` still pins the older version; it is not rewritten.
+- **Error codes, not texts, cross the API**; all wording is in `en.json`.
+- **Embed domain** is `youtube-nocookie.com`. Videos whose owner disabled embedding show YouTube's own message
+  inside the player; the card and Next button still work.
+- "Available formats" are stored as a list of video heights (not shown in the UI yet; Task 5 will use them).
+
+### How to test (step by step on the PC)
+1. `.\scripts\start.ps1`. The Source screen shows the link field, Paste, "Use a file from my PC", the note,
+   and a disabled "Next: Choose clips".
+2. Paste `https://www.youtube.com/watch?v=jNQXAC9IVRw` and press Enter (or click Paste with it copied). You see
+   "Reading video details…", then the card (title, channel, 0:00:19) and the YouTube player on the right.
+3. Reload the page: the video is still there. "Choose another video" clears it.
+4. Try `hello` (invalid link), `https://www.youtube.com/watch?v=zzzzzzzzzzz` (unavailable), an age-restricted
+   video (login message), and switch off Wi-Fi (no internet).
+5. Click "Use a file from my PC", choose an .mp4: the card shows the file name and it plays on the right.
+   Cancel the dialog: nothing changes.
+6. Paste a link to a stream that is live right now: the warning appears and Next stays disabled.
+7. Checks: frontend `npm run lint`, `type-check`, `test`, `build`; backend `ruff check .`, `mypy`, `pytest`.
+
+### Known issues / limitations
+- Not clicked through in a browser by me; the native file dialog and live-stream behaviour were not exercised
+  for real (no live stream to test). yt-dlp's live fields were covered with mocked output.
+- The "outdated yt-dlp" detection is based on yt-dlp message phrases; new wording may fall back to
+  "Something went wrong" (which still offers Try again).
+- SourceView has one Histoire variant; its states are shown by the component stories.
+
+### Suggested commit message
+```
+feat: source step with yt-dlp metadata, file picker, preview, contrast test
+```
+
+## Task 2: Design system  (2026-12-03)
+
+### Summary
+Built the design tokens (light + dark, OS-following plus a toggle) and every reusable component
+from CLAUDE.md Section 5, each with Histoire stories shown in light and dark side by side.
+AppShell now has the top bar, a two-column body and a sticky action bar, and the four views use it.
+Frontend lint, type-check, tests (47), build and the Histoire story build (29 stories, 74 variants)
+pass. No backend code changed, so backend checks were not re-run.
+
+### What was implemented
+- **Tokens**: colors written once as `light-dark(light, dark)`; `color-scheme` picks the theme (OS by
+  default, `.light` / `.dark` classes override, also on nested elements). Indigo primary, calm neutral
+  surfaces, success / warning / danger / info colors with soft backgrounds, spacing, radius, shadows,
+  type scale (system font), sizes, focus ring, reduced-motion handling.
+- **Theme toggle**: `themeStore` (follow system, toggle to opposite, saved in localStorage) + `ThemeToggle`.
+- **Components** (24): PrimaryButton (the only primary style), SecondaryButton, TextButton, IconButton,
+  AppCard, SectionHeader, TextField, TimeInput, ChipSelector, SegmentedSelector, OptionCard,
+  NumberStepper, ProgressCard, EmptyState, ErrorState, LoadingState, InfoHint, ConfirmDialog,
+  VideoThumbnail, ClipListItem, TimelineRange, AppShell, StepIndicator, ThemeToggle.
+- **AppShell**: top bar (brand, steps, tools), two columns (settings left, sticky preview right, stacked
+  below 60rem), sticky bottom bar with the primary button at the right, skip link.
+- **Views** use `StepScreen` (AppShell + stores + router) and fill the `settings` / `preview` slots.
+- **Logic helpers**: `formatTime` / `parseTime`, `clamp` / `moveHandle`, `useRadioGroup` (arrow keys).
+
+### Files created
+`frontend/src/core/design-system/components/` (AppCard, ChipSelector, ClipListItem, ConfirmDialog,
+ErrorState, IconButton, InfoHint, LoadingState, NumberStepper, OptionCard, ProgressCard, SectionHeader,
+SegmentedSelector, TextButton, TextField, ThemeToggle, TimeInput, TimelineRange, VideoThumbnail, each
+with `.story.vue`; tests for ChipSelector, ConfirmDialog, NumberStepper, TimeInput, TimelineRange),
+`core/design-system/story/ThemePair.vue`, `core/design-system/useRadioGroup.ts` (+ test),
+`core/theme/themeStore.ts` (+ test), `core/utils/time.ts`, `core/utils/range.ts` (+ tests),
+`features/shell/StepScreen.vue`, `src/test-setup.ts`.
+
+### Files changed
+`tokens.css`, `base.css`, `AppShell.vue`, `PrimaryButton.vue` (loading spinner), `StepIndicator.vue`
+(narrow layout), all stories of the Task 1 components, `App.vue` (now only RouterView + init), the four
+views, `locales/en.json`, `histoire.setup.ts` (Pinia + memory router), `vite.config.ts` (test setup file),
+`eslint.config.js` (`no-undef` off for TS/Vue, TypeScript checks names), `CLAUDE.md`.
+
+### Design decisions
+- **`light-dark()` instead of duplicated dark blocks**: one definition per color, and both themes can
+  show side by side in stories. Needs a modern browser (Chrome/Edge 123+, Firefox 120+).
+- **StepScreen**: views render AppShell through it so the top bar, Back and the primary button are
+  identical everywhere without repeating code in four views.
+- **Native controls for accessibility**: `<dialog>` for ConfirmDialog (focus trap, Escape), two native
+  range inputs for TimelineRange (keyboard for free), radio-group pattern for chips and segments.
+- **Destructive confirm** uses a danger TextButton, so no second primary style exists.
+- **Only a few CSS literals remain**: media-query breakpoints (CSS cannot use variables there) and
+  aspect ratios.
+- Contrast was chosen by token pairing (text on surfaces, normal text on soft status backgrounds); no
+  automated contrast tool was run.
+
+### How to test (step by step on the PC)
+1. In `frontend\` run `npm run story:dev`; open each component and check light and dark side by side.
+2. Try keyboard use: Tab through chips (arrow keys move the choice), the steppers, the timeline handles
+   (arrow keys), and open the ConfirmDialog (Escape closes it).
+3. Run `.\scripts\start.ps1`; the top bar shows the step indicator and a theme toggle. Toggle it, reload
+   (it is remembered). Narrow the window: the preview stacks under the settings.
+4. Checks: `npm run lint`, `npm run type-check`, `npm run test`, `npm run build`.
+
+### Known issues / limitations
+- Not checked visually in a browser by me, and contrast was not measured with a tool: please look at the
+  stories once in both themes.
+- ConfirmDialog tests use a small stub of the dialog API because jsdom lacks it.
+- Stories contain sample text (demo data); all app UI text is in `en.json`.
+- Task 3+ will add `primary disabled` state wiring to `StepScreen` when screens need it.
+
+### Suggested commit message
+```
+feat: design system with tokens, reusable components and stories
+```
+
 ## Fix: Task 1 follow-ups  (2026-12-02)
 
 ### Summary

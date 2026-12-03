@@ -20,12 +20,17 @@ defineEmits<{
     :aria-busy="loading ? 'true' : undefined"
     @click="$emit('click')"
   >
+    <span v-if="loading" class="primary-button__spinner" aria-hidden="true" />
     <slot />
   </button>
 </template>
 
 <style scoped>
 .primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
   min-height: var(--size-control);
   padding: 0 var(--space-5);
   border: 0;
@@ -48,5 +53,20 @@ defineEmits<{
 
 .primary-button[aria-busy='true'] {
   cursor: progress;
+}
+
+.primary-button__spinner {
+  width: var(--size-icon);
+  height: var(--size-icon);
+  border: var(--border-width-strong) solid currentcolor;
+  border-top-color: transparent;
+  border-radius: var(--radius-pill);
+  animation: primary-button-spin var(--duration-spin) linear infinite;
+}
+
+@keyframes primary-button-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

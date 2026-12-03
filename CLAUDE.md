@@ -182,9 +182,9 @@ live preview on the right; a step indicator (Source → Clips → Style → Resu
 | # | Task | Status |
 |---|---|---|
 | 1 | Project setup: frontend + backend skeleton, tool checks, one-command start | ✅ |
-| 2 | Design system: tokens, all reusable components, Histoire stories | ⬜ |
-| 3 | Source step: link + file, metadata without download, preview | ⬜ |
-| 4 | Clip Settings: auto split, manual timeline, output formats, crop preview | ⬜ |
+| 2 | Design system: tokens, all reusable components, Histoire stories | ✅ |
+| 3 | Source step: link + file, metadata without download, preview | ✅ |
+| 4 | Clip Settings: auto split, manual timeline, output formats, crop preview | ✅ |
 | 5 | Processing engine: section download, FFmpeg framing, face tracking, jobs, progress | ⬜ |
 | 6 | Results: progress, play, download, delete, retry, open folder, cleanup | ⬜ |
 | 7 | Style: intro/outro templates with preview | ⬜ |
@@ -197,27 +197,49 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** None (Task 2 is next)
-**Last completed task:** Task 1: Project setup (2026-12-02), plus follow-up fixes (2026-12-02)
+**Current task:** None (Task 5 is next)
+**Last completed task:** Task 4: Clip Settings (2026-12-03). The Histoire red markers are fixed (playwright packages installed).
 **Overall state:** Skeleton runs end to end. Frontend and backend lint, type-check, tests and build pass.
 
 ### What works now
 - `scripts/check-tools.ps1` (Python 3.12, Node, FFmpeg, ffprobe on PATH; yt-dlp is checked as a package in `backend/.venv`; winget hints) and
   `scripts/start.ps1` (venv + deps, starts both servers, opens http://localhost:5173).
 - Frontend: Vue 3 + TS strict + Vite + Pinia + Vue Router + vue-i18n + Histoire + Vitest, ESLint/Prettier.
-  Vite proxies `/api` to 127.0.0.1:8000. Design tokens (light/dark) and 5 components
-  (AppShell, PrimaryButton, SecondaryButton, StepIndicator, EmptyState) with stories.
-  4 placeholder views with routing; step indicator, Back and the one primary button live in
-  `App.vue`; health store + BackendStatus in the top bar.
+  Vite proxies `/api` to 127.0.0.1:8000. `tokens.css` (light/dark via `light-dark()`, spacing, radius,
+  shadows, type scale, focus ring). All Section 5 components plus StepIndicator and ThemeToggle in
+  `core/design-system/components`, each with light+dark stories (via `story/ThemePair.vue`).
+  Theme: follows the OS, toggle in the top bar (`core/theme/themeStore.ts`, saved in localStorage).
+  Each view renders `features/shell/StepScreen.vue` (AppShell + step indicator + Back + the one
+  primary button) and fills its `settings` / `preview` slots. Health store + BackendStatus in the top bar.
+  Helpers: `core/utils/time.ts` (formatTime/parseTime), `core/utils/range.ts` (clamp/moveHandle).
 - Backend: FastAPI on 127.0.0.1:8000, `GET /api/health` (ffmpeg/ffprobe/yt-dlp status), SQLite with
   numbered migrations (`PRAGMA user_version`; `0001_create_jobs.sql` creates empty jobs and clips tables).
+- Source step (Task 3): `POST /api/source/link` (yt-dlp metadata, nothing downloaded), `POST /api/source/file/pick`
+  (native Windows file dialog via tkinter; file is used in place, never copied), `POST /api/source/file` (by path),
+  `GET /api/source` (session, survives reload), `DELETE /api/source`, `GET /api/source/file` (range streaming of the chosen
+  file only), `POST /api/tools/yt-dlp/update`. Errors are `{error: {code, detail}}`; the frontend maps each code to text.
+  Backend: `domain/source.py`, `application/source_use_cases.py` + `source_ports.py`, infrastructure `ytdlp_reader.py`,
+  `media_probe.py` (ffprobe), `ytdlp_update.py`, `file_picker.py`, `source_repository.py` (migration `0002`).
+  Frontend: `core/api/sourceClient.ts`, `features/source/` (store, view, LinkInput, SourceCard, SourcePreview,
+  SourceErrorState). YouTube preview = official `youtube-nocookie.com` iframe; local files play from the backend.
+  `StepScreen` takes `primaryLabel` / `primaryDisabled`. Live streams (live now) block "Next: Choose clips".
+- Clip Settings step (Task 4): `GET/PUT /api/clip-settings` (saved per video in SQLite, migration `0003`),
+  `GET /api/preview/frame` (ONE ffmpeg frame from the stream URL, framed by `domain/framing.py`). Rules live in
+  `domain/clip_settings.py` and are mirrored in `features/clip-settings/splitMath.ts`; both are tested with
+  `shared/clip-split-cases.json`. Frontend: `clipSettingsStore.ts`, `ClipSettingsView` + panels, `PositionSlider`.
+  `Source` has `width/height/is_vertical`; vertical videos only offer "Original".
+- Automated WCAG AA check: `tokens.contrast.test.ts` reads `tokens.css` (light + dark) and asserts 4.5:1 text, 3:1 UI.
 - Data lives in `data/` (db, temp, output, models), git-ignored.
 
 ### Important notes for the next task
 - Dev URL is http://localhost:5173 (port 80 needs admin rights on Windows).
 - Backend venv: `backend/.venv`; run `.venv\Scripts\ruff`, `mypy`, `pytest`. Use the official `httpx` (pinned) for TestClient; its one Starlette deprecation warning is silenced by a narrow `filterwarnings` entry in `pyproject.toml`. Never add look-alike packages (e.g. `httpx2`).
-- Task 2 adds the remaining Section 5 components; reuse the tokens, never raw values.
+- Use the existing components and tokens; never raw colors, spacing or font sizes. New stories wrap each state in `ThemePair`.
+- Tests that mount components need the i18n plugin; `src/test-setup.ts` stubs `matchMedia` and the `<dialog>` API for jsdom.
+- `AppShell` slots: `brand`, `steps`, `tools`, `settings`, `preview` (optional), `actions`.
 - ffmpeg, ffprobe and Python 3.12 are installed on the dev PC; `/api/health` shows all three tools available.
 - There is only one yt-dlp: the Python package in `backend/.venv`. No `yt-dlp` command on PATH is needed.
+- Tests that read files use `process.cwd()` (vitest runs from `frontend/`); `?raw` CSS imports are empty under vitest.
 - Add DB changes as a new numbered migration; never edit a shipped one.
-- Histoire dark mode relies on the `.dark` class (set in `histoire.config.ts`).
+- Histoire story tests run (dev deps `@vitest/browser-playwright`, `playwright` + Chromium); run `npx playwright install chromium` on a new PC.
+- Histoire dark mode and the theme toggle rely on the `.dark` / `.light` classes (see `tokens.css`).

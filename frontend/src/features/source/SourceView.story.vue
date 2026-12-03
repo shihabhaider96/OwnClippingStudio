@@ -4,7 +4,7 @@ import SourceView from './SourceView.vue'
 
 <template>
   <Story title="Features/SourceView">
-    <Variant title="Placeholder">
+    <Variant title="Empty (no video chosen yet)">
       <SourceView />
     </Variant>
   </Story>

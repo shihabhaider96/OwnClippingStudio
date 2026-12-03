@@ -80,12 +80,19 @@ const { t } = useI18n()
   color: var(--color-on-primary);
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+/* Narrow windows: only the current step keeps its visible label; the others stay readable by
+   screen readers. */
+@media (max-width: 40rem) {
+  .steps {
+    gap: var(--space-3);
+  }
+
+  .step:not(.step--current) .step__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 </style>
