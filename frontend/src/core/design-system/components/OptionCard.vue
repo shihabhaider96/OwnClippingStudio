@@ -34,6 +34,7 @@ defineEmits<{
 <style scoped>
 .option-card {
   display: grid;
+  align-content: start;
   gap: var(--space-1);
   padding: var(--space-4);
   border: var(--border-width-strong) solid var(--color-border);

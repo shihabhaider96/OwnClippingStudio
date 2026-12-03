@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
 from app.domain.clip_settings import OutputMode
+from app.domain.clip_style import ClipStyle
 from app.domain.crop_path import CropPath, SubjectSample
 from app.domain.job import ClipJob, Job, JobStatus, JobStep, ProgressEvent
+from app.domain.part_numbering import PartNumbering
 
 # Called with how far a step is, 0..1, or `None` when it cannot tell.
 ProgressCallback = Callable[[float | None], None]
@@ -90,6 +92,15 @@ class RenderRequest:
     source_height: int
     crop_path: CropPath | None
     position_offset: float
+    style: ClipStyle = field(default_factory=ClipStyle)
+    # The numbers the "Part 2 teaser" outro shows.
+    numbering: PartNumbering = field(default_factory=lambda: PartNumbering(1, 1))
+    has_audio: bool = True
+    frame_rate: float | None = None
+    # Size of the finished picture; `None` means the mode's full size.
+    output_size: tuple[int, int] | None = None
+    # A quick low quality encode, used for previews.
+    draft: bool = False
 
 
 class JobRepository(Protocol):

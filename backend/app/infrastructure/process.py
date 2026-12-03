@@ -6,6 +6,7 @@ import subprocess
 import sys
 from collections import deque
 from collections.abc import Callable
+from pathlib import Path
 
 from app.application.job_ports import Cancelled, CancelToken
 
@@ -23,7 +24,10 @@ def creation_flags() -> int:
 
 
 def run_streaming(
-    command: list[str], on_line: Callable[[str], None], cancel: CancelToken
+    command: list[str],
+    on_line: Callable[[str], None],
+    cancel: CancelToken,
+    cwd: Path | None = None,
 ) -> tuple[int, str]:
     """Run `command`, hand every output line to `on_line`, and return `(exit code, last lines)`.
 
@@ -36,6 +40,7 @@ def run_streaming(
     cancel.raise_if_cancelled()
     process = subprocess.Popen(
         command,
+        cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,

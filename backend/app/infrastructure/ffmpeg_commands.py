@@ -19,6 +19,8 @@ from app.domain.vertical_framing import (
 
 CRF = 20
 PRESET = "veryfast"
+DRAFT_CRF = 28
+DRAFT_PRESET = "ultrafast"
 AUDIO_BITRATE = "160k"
 # The blurred background is made small and enlarged again: a blur hides the lost detail anyway,
 # and this is about 15 times cheaper than blurring a full 1080x1920 picture.
@@ -28,6 +30,7 @@ FILTER_FILE_THRESHOLD = 6000
 
 _OUT_TIME = re.compile(r"^out_time_us=(\d+)$")
 _MICROSECONDS = 1_000_000
+_COMMAND_START = ("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y")
 
 
 def render_threads() -> int:
@@ -85,18 +88,22 @@ def _x_expression(path: CropPath, width: int, window: int) -> str:
 
 
 def build_video_filter(request: RenderRequest) -> str:
-    """The `-vf` filter that frames the clip as the chosen output mode asks."""
+    """The filter that frames the clip as the chosen output mode asks."""
     width, height = request.source_width, request.source_height
     if request.mode is OutputMode.ORIGINAL:
-        return "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+        if request.output_size is None:
+            return "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+        return f"scale={request.output_size[0]}:{request.output_size[1]}"
+    out_w, out_h = request.output_size or (OUTPUT_WIDTH, OUTPUT_HEIGHT)
     if request.mode is OutputMode.FIT_BLUR:
-        small_w, small_h = OUTPUT_WIDTH // _BLUR_DOWNSCALE, OUTPUT_HEIGHT // _BLUR_DOWNSCALE
+        small_w, small_h = out_w // _BLUR_DOWNSCALE, out_h // _BLUR_DOWNSCALE
+        sigma = BLUR_SIGMA / _BLUR_DOWNSCALE * out_w / OUTPUT_WIDTH
         return (
             "split[bg][fg];"
             f"[bg]scale={small_w}:{small_h}:force_original_aspect_ratio=increase,"
-            f"crop={small_w}:{small_h},gblur=sigma={BLUR_SIGMA / _BLUR_DOWNSCALE:g},"
-            f"scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}[blurred];"
-            f"[fg]scale={OUTPUT_WIDTH}:-2:flags=lanczos[sharp];"
+            f"crop={small_w}:{small_h},gblur=sigma={sigma:g},"
+            f"scale={out_w}:{out_h}[blurred];"
+            f"[fg]scale={out_w}:-2:flags=lanczos[sharp];"
             "[blurred][sharp]overlay=(W-w)/2:(H-h)/2"
         )
     window = window_pixels(width, height)
@@ -106,32 +113,54 @@ def build_video_filter(request: RenderRequest) -> str:
         fraction = window / width
         center = fixed_crop_center(fraction, request.position_offset)
         x = f"{min(max(center * width - window / 2, 0.0), width - window):.2f}"
-    return (
-        f"crop=w={window}:h={height}:x='{x}':y=0,scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:flags=lanczos"
-    )
+    return f"crop=w={window}:h={height}:x='{x}':y=0,scale={out_w}:{out_h}:flags=lanczos"
 
 
 def build_render_command(
     request: RenderRequest, filter_arg: str, *, filter_is_file: bool
 ) -> list[str]:
-    """The full FFmpeg command.
+    """The FFmpeg command of a clip without a style.
 
     `-ss` before `-i` seeks to the start and decodes from there, so the cut is exact; the filter is
     passed inline, or as a file (`-/vf`, FFmpeg 7+) when it is very long.
     """
-    command = [
-        "ffmpeg",
-        *["-hide_banner", "-loglevel", "error", "-nostdin", "-y"],
+    return [
+        *_COMMAND_START,
         *["-ss", f"{request.start_offset:.3f}", "-i", str(request.input_path)],
         *["-t", f"{request.length:.3f}"],
         *["-/vf" if filter_is_file else "-vf", filter_arg],
         *["-map", "0:v:0", "-map", "0:a:0?"],
-        *["-c:v", "libx264", "-preset", PRESET, "-crf", str(CRF), "-pix_fmt", "yuv420p"],
+        *encode_arguments(request),
+    ]
+
+
+def build_styled_command(
+    request: RenderRequest, graph_arg: str, *, graph_is_file: bool, audio_label: str | None
+) -> list[str]:
+    """The FFmpeg command of a styled clip, whose filter graph ends in `[outv]`.
+
+    The clip is cut on the input side (`-t` before `-i`), because the cards make the output
+    longer than the clip. `audio_label` names the graph's sound; `None` keeps the clip's own.
+    """
+    return [
+        *_COMMAND_START,
+        *["-ss", f"{request.start_offset:.3f}", "-t", f"{request.length:.3f}"],
+        *["-i", str(request.input_path)],
+        *["-/filter_complex" if graph_is_file else "-filter_complex", graph_arg],
+        *["-map", "[outv]", "-map", audio_label or "0:a:0?"],
+        *encode_arguments(request),
+    ]
+
+
+def encode_arguments(request: RenderRequest) -> list[str]:
+    """Video and audio encoding, progress reporting and the output file."""
+    preset, crf = (DRAFT_PRESET, DRAFT_CRF) if request.draft else (PRESET, CRF)
+    return [
+        *["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"],
         *["-c:a", "aac", "-b:a", AUDIO_BITRATE],
         *["-movflags", "+faststart", "-threads", str(render_threads())],
         *["-f", "mp4", "-progress", "pipe:1", "-nostats", str(request.output_path)],
     ]
-    return command
 
 
 def parse_progress_seconds(line: str) -> float | None:

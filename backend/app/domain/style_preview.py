@@ -1,0 +1,31 @@
+"""Rules of the style preview: which seconds of the first clip, and at what size."""
+
+from __future__ import annotations
+
+from app.domain.clip_settings import ClipRange, OutputMode
+from app.domain.clip_style import PreviewPart
+from app.domain.template_catalog import INTRO_PREVIEW_MS, OUTRO_PREVIEW_MS
+from app.domain.vertical_framing import OUTPUT_HEIGHT, OUTPUT_WIDTH
+
+# A preview is half the size of a finished clip: its shorter side is at most this.
+PREVIEW_SHORT_SIDE = 540
+
+
+def preview_range(clip: ClipRange, part: PreviewPart) -> ClipRange:
+    """The first 5 s (intro) or last 4 s (outro) of a clip, never longer than the clip."""
+    if part is PreviewPart.INTRO:
+        return ClipRange(clip.start, min(clip.end, clip.start + INTRO_PREVIEW_MS // 1000))
+    return ClipRange(max(clip.start, clip.end - OUTRO_PREVIEW_MS // 1000), clip.end)
+
+
+def preview_size(mode: OutputMode, source_width: int, source_height: int) -> tuple[int, int]:
+    """540x960 for the vertical formats; "Original" keeps its shape, scaled down evenly."""
+    if mode.is_vertical:
+        return OUTPUT_WIDTH // 2, OUTPUT_HEIGHT // 2
+    scale = min(1.0, PREVIEW_SHORT_SIDE / min(source_width, source_height))
+    return _even(source_width * scale), _even(source_height * scale)
+
+
+def _even(value: float) -> int:
+    """The nearest even number of at least 2 (video encoders need even sizes)."""
+    return max(2, round(value / 2) * 2)

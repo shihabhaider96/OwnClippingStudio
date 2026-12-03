@@ -159,3 +159,26 @@ def test_reader_rejects_empty_answer(fake_yt_dlp: type[_FakeYoutubeDL]) -> None:
     fake_yt_dlp.result = {}
     with pytest.raises(SourceError):
         YtDlpMetadataReader().read("https://a.com/v")
+
+
+def test_probe_reports_sound_and_frame_rate() -> None:
+    output = json.dumps(
+        {
+            "format": {"duration": "10"},
+            "streams": [
+                {
+                    "codec_type": "video",
+                    "width": 640,
+                    "height": 360,
+                    "avg_frame_rate": "30000/1001",
+                },
+                {"codec_type": "audio"},
+            ],
+        }
+    )
+    info = parse_probe_output(output)
+    assert info.has_audio and info.frame_rate == pytest.approx(29.97, abs=0.001)
+    silent = parse_probe_output(
+        '{"streams": [{"codec_type": "video", "width": 2, "height": 2, "avg_frame_rate": "0/0"}]}'
+    )
+    assert not silent.has_audio and silent.frame_rate is None

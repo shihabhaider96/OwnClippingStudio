@@ -8,7 +8,6 @@ import InfoHint from '@/core/design-system/components/InfoHint.vue'
 import SectionHeader from '@/core/design-system/components/SectionHeader.vue'
 import SegmentedSelector from '@/core/design-system/components/SegmentedSelector.vue'
 import SwitchField from '@/core/design-system/components/SwitchField.vue'
-import { formatBytes } from '@/core/utils/bytes'
 import { formatTime } from '@/core/utils/time'
 import StepScreen from '@/features/shell/StepScreen.vue'
 import SourcePreview from '@/features/source/components/SourcePreview.vue'
@@ -19,7 +18,6 @@ import ManualClipsPanel from './components/ManualClipsPanel.vue'
 import OutputFormatPanel from './components/OutputFormatPanel.vue'
 import OutputFramePreview from './components/OutputFramePreview.vue'
 import { useAppSettingsStore } from '@/features/app-settings/appSettingsStore'
-import { useJobStore } from '@/features/results/jobStore'
 import { useClipSettingsStore } from './clipSettingsStore'
 import { useDebouncedValue } from './useDebouncedValue'
 
@@ -29,26 +27,15 @@ const PREVIEW_DELAY_MS = 300
 const { t } = useI18n()
 const sourceStore = useSourceStore()
 const store = useClipSettingsStore()
-const jobStore = useJobStore()
 const appSettings = useAppSettingsStore()
 
 onMounted(() => void appSettings.load())
 
-/** Why the job could not start, in words (with the disk numbers when the disk is too small). */
-const startErrorText = computed(() => {
-  const code = jobStore.startError
-  if (!code) return null
-  if (code === 'not_enough_space') {
-    const shortage = jobStore.shortage
-    return shortage
-      ? t('clipSettings.startErrors.not_enough_space', {
-          needed: formatBytes(shortage.needed),
-          free: formatBytes(shortage.free),
-        })
-      : t('clipSettings.startErrors.not_enough_space_unknown')
-  }
-  return t(`clipSettings.startErrors.${code}`)
-})
+/** Saves before leaving; the step is left only when the backend accepted the settings. */
+async function saveAndContinue(): Promise<boolean> {
+  await store.saveNow()
+  return store.saveError === null
+}
 
 const modeOptions = computed(() => [
   { value: 'auto' as SplitMode, label: t('clipSettings.mode.auto') },
@@ -95,10 +82,10 @@ const shortLastSeconds = computed(() => {
 
 <template>
   <StepScreen
-    :primary-label="t('clipSettings.create', { count: store.clips.length }, store.clips.length)"
+    :primary-label="t('clipSettings.next')"
     :primary-disabled="!store.isValid"
-    next-step="results"
-    :before-next="() => jobStore.start()"
+    next-step="style"
+    :before-next="saveAndContinue"
   >
     <template #settings>
       <EmptyState
@@ -174,9 +161,6 @@ const shortLastSeconds = computed(() => {
             {{ t('clipSettings.keepDownloads.failed') }}
           </InfoHint>
         </AppCard>
-        <InfoHint v-if="startErrorText" tone="error">
-          {{ t('clipSettings.startErrors.title') }} {{ startErrorText }}
-        </InfoHint>
         <InfoHint v-if="store.saveError" tone="error">
           {{ t('clipSettings.errors.saveTitle') }} {{ t(`clipSettings.errors.${store.saveError}`) }}
         </InfoHint>

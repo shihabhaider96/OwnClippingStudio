@@ -6,6 +6,7 @@ import logging
 import queue
 import threading
 
+from app.application.heavy_work import HeavySlot
 from app.application.job_ports import CancelToken
 from app.application.job_runner import JobRunner
 
@@ -20,9 +21,10 @@ class JobWorker:
     Heavy work never runs inside a request handler: the API only puts a job id on the queue.
     """
 
-    def __init__(self, runner: JobRunner) -> None:
-        """Keep the runner; the thread starts with `start()`."""
+    def __init__(self, runner: JobRunner, slot: HeavySlot | None = None) -> None:
+        """Keep the runner and the slot shared with previews; the thread starts with `start()`."""
         self._runner = runner
+        self._slot = slot or HeavySlot()
         self._queue: queue.Queue[object] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -85,7 +87,9 @@ class JobWorker:
                 with self._lock:
                     self._current = (item, token)
                 try:
-                    self._runner.run(item, token)
+                    # A cancelled wait still runs the job, which then records the cancellation.
+                    with self._slot.hold(token):
+                        self._runner.run(item, token)
                 except Exception:
                     logger.exception("Job %s crashed outside the runner", item)
                 finally:

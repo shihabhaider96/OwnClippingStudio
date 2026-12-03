@@ -112,6 +112,8 @@ const { t } = useI18n()
   }
 
   .app-shell__preview {
+    /* A stretched grid item has no room to stick; only as tall as its content it stays in view. */
+    align-self: start;
     position: sticky;
     top: var(--space-5);
   }

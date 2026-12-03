@@ -27,6 +27,9 @@ class MediaFileInfo:
     has_video: bool
     width: int | None = None
     height: int | None = None
+    has_audio: bool = True
+    # Frames per second of the picture, when the file says so.
+    frame_rate: float | None = None
 
 
 class MediaProbe(Protocol):

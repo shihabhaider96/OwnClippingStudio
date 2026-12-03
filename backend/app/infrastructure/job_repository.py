@@ -12,6 +12,7 @@ from app.domain.job import ClipJob, ClipStatus, Job, JobStatus, JobStep
 from app.infrastructure import database
 from app.infrastructure.clip_settings_repository import settings_from_json, settings_to_json
 from app.infrastructure.source_repository import source_from_json, source_to_json
+from app.infrastructure.style_repository import style_from_json, style_to_json
 
 _MS = 1000
 
@@ -43,7 +44,8 @@ class SqliteJobRepository:
             with connection:
                 connection.execute(
                     "INSERT INTO jobs (id, status, source, settings, error, created_at, updated_at,"
-                    " step, download_mode, keep_downloads) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " step, download_mode, keep_downloads, style)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         job.id,
                         job.status.value,
@@ -55,6 +57,7 @@ class SqliteJobRepository:
                         job.step.value if job.step else None,
                         job.download_mode.value,
                         int(job.keep_downloads),
+                        style_to_json(job.style),
                     ),
                 )
                 connection.executemany(
@@ -187,6 +190,7 @@ class SqliteJobRepository:
             error=row["error"],
             created_at=row["created_at"],
             clips=clips,
+            style=style_from_json(row["style"]),
         )
 
 

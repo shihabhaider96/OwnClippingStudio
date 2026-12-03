@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from app.domain.clip_settings import ClipRange, ClipSettings
+from app.domain.clip_style import ClipStyle
 from app.domain.download_plan import DownloadMode
 from app.domain.source import Source
 
@@ -47,7 +48,7 @@ class ClipStatus(StrEnum):
 
 
 class JobStep(StrEnum):
-    """What the job is doing right now. Style and captions will add steps later."""
+    """What the job is doing right now. Captions will add a step later."""
 
     DOWNLOADING = "downloading"
     FINDING_SPEAKER = "finding_speaker"
@@ -94,7 +95,7 @@ class ClipJob:
 
 @dataclass(slots=True)
 class Job:
-    """A request to make the clips of one source with one set of settings."""
+    """A request to make the clips of one source with one set of settings and one style."""
 
     id: str
     source: Source
@@ -106,6 +107,7 @@ class Job:
     error: str | None = None
     created_at: str = ""
     clips: list[ClipJob] = field(default_factory=list)
+    style: ClipStyle = field(default_factory=ClipStyle)
 
 
 @dataclass(frozen=True, slots=True)

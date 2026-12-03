@@ -75,7 +75,24 @@ def parse_probe_output(output: str) -> MediaFileInfo:
     if video is None:
         return MediaFileInfo(duration_seconds=duration, has_video=False)
     width, height = _display_size(video)
-    return MediaFileInfo(duration_seconds=duration, has_video=True, width=width, height=height)
+    return MediaFileInfo(
+        duration_seconds=duration,
+        has_video=True,
+        width=width,
+        height=height,
+        has_audio=any(s.get("codec_type") == "audio" for s in data.get("streams", [])),
+        frame_rate=_frame_rate(video),
+    )
+
+
+def _frame_rate(stream: dict[str, Any]) -> float | None:
+    """Average frames per second from ffprobe's fraction (for example `30000/1001`)."""
+    numerator, _, denominator = str(stream.get("avg_frame_rate", "")).partition("/")
+    try:
+        rate = float(numerator) / float(denominator or 1)
+    except (ValueError, ZeroDivisionError):
+        return None
+    return rate if rate > 0 else None
 
 
 def _display_size(stream: dict[str, Any]) -> tuple[int | None, int | None]:

@@ -1,8 +1,9 @@
-"""The steps one clip goes through. Style and captions will plug in later as extra steps.
+"""The steps one clip goes through. Captions will plug in later.
 
 A step is any object with a `step` name, an `applies` check and a `run`. `ClipPipeline` runs the
-applicable steps in order; to add intros, outros or captions later, insert a new step before
-`RenderClip` (to change the picture) or after it (to post-process the finished file).
+applicable steps in order. The intro/outro style is not a step of its own: `RenderClip` hands it
+to FFmpeg, so a styled clip is encoded only once. Captions add their step before `RenderClip`
+(to prepare the words) and pass them on the same way.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from app.domain.clip_settings import OutputMode, whole_seconds
 from app.domain.crop_path import CropPath, plan_crop_path
 from app.domain.download_plan import padded_range
 from app.domain.job import ClipJob, Job, JobStep
+from app.domain.part_numbering import PartNumbering
 from app.domain.vertical_framing import crop_window_fraction, position_to_offset
 
 
@@ -43,6 +45,8 @@ class ClipContext:
     input_path: Path | None = None
     start_offset: float = 0.0
     size: tuple[int, int] = (0, 0)
+    has_audio: bool = True
+    frame_rate: float | None = None
     crop_path: CropPath | None = None
     temp_files: list[Path] = field(default_factory=list)
     output_path: Path | None = None
@@ -101,6 +105,7 @@ class AcquireMedia:
         if not info.has_video or not info.width or not info.height:
             raise StepFailedError("no_video", str(context.input_path))
         context.size = (info.width, info.height)
+        context.has_audio, context.frame_rate = info.has_audio, info.frame_rate
         progress(1.0)
 
 
@@ -136,7 +141,7 @@ class FindSpeaker:
 
 
 class RenderClip:
-    """Cuts exactly and frames the clip with FFmpeg, then moves the finished file into place."""
+    """Cuts, frames and styles the clip with FFmpeg, then moves the finished file into place."""
 
     step = JobStep.CREATING
 
@@ -169,6 +174,11 @@ class RenderClip:
             source_height=context.size[1],
             crop_path=context.crop_path,
             position_offset=position_to_offset(settings.crop_position),
+            style=context.job.style,
+            # Positions never change, so a retried clip keeps its part number.
+            numbering=PartNumbering.of(context.clip.position, len(context.job.clips)),
+            has_audio=context.has_audio,
+            frame_rate=context.frame_rate,
         )
         self._renderer.render(request, progress, cancel)
         os.replace(part, final)

@@ -8,9 +8,12 @@ from pydantic import BaseModel
 
 from app.application.job_use_cases import snapshot_event
 from app.application.result_use_cases import file_size
+from app.application.style_preview import PreviewState
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode, SplitMode
+from app.domain.clip_style import ClipStyle, PreviewPart
 from app.domain.job import ClipJob, ClipStatus, Job, ProgressEvent
 from app.domain.source import Source, SourceKind
+from app.domain.template_catalog import IntroTemplate, OutroTemplate
 from app.domain.tools import ToolStatus
 
 
@@ -189,6 +192,57 @@ class CurrentClipSettingsResponse(BaseModel):
     """The saved settings of the current video, or `null` (the frontend then uses defaults)."""
 
     settings: ClipSettingsModel | None
+
+
+class StyleModel(BaseModel):
+    """The style as sent by and returned to the frontend; blank text means the default."""
+
+    source_id: str
+    intro: IntroTemplate
+    outro: OutroTemplate
+    intro_text: str
+    outro_text: str
+
+    def to_domain(self) -> ClipStyle:
+        """Convert into the domain object (validation happens in the use case)."""
+        return ClipStyle(self.intro, self.outro, self.intro_text, self.outro_text)
+
+    @classmethod
+    def from_domain(cls, source_id: str, style: ClipStyle) -> StyleModel:
+        """Convert the domain object into its API shape."""
+        return cls(
+            source_id=source_id,
+            intro=style.intro,
+            outro=style.outro,
+            intro_text=style.intro_text,
+            outro_text=style.outro_text,
+        )
+
+
+class CurrentStyleResponse(BaseModel):
+    """The saved style of the current video, or `null` (no style)."""
+
+    style: StyleModel | None
+
+
+class PreviewBody(BaseModel):
+    """Body of `POST /api/style/preview`."""
+
+    part: PreviewPart
+    style: StyleModel
+
+
+class PreviewResponse(BaseModel):
+    """The state of a preview (also the payload of its event stream)."""
+
+    id: str
+    status: str
+    error: str | None
+
+    @classmethod
+    def from_domain(cls, state: PreviewState) -> PreviewResponse:
+        """Convert the application object into its API shape."""
+        return cls(id=state.id, status=state.status.value, error=state.error)
 
 
 class ClipJobResponse(BaseModel):

@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.application.clip_pipeline import AcquireMedia, ClipPipeline, FindSpeaker, RenderClip
+from app.application.heavy_work import HeavySlot
 from app.application.job_ports import DiskSpace, FolderOpener, JobFolders, ThumbnailMaker
 from app.application.job_runner import JobRunner
 from app.application.job_worker import JobWorker
+from app.application.style_preview import StylePreviewService
 from app.config import Settings
 from app.infrastructure.disk import ShutilDiskSpace
 from app.infrastructure.event_broker import EventBroker
@@ -30,30 +32,36 @@ class Runtime:
     disk: DiskSpace
     thumbnails: ThumbnailMaker
     opener: FolderOpener
+    previews: StylePreviewService
 
 
 def build_runtime(settings: Settings) -> Runtime:
-    """Create the worker with the real yt-dlp, FFmpeg and face finder.
+    """Create the worker and the preview renderer with the real yt-dlp, FFmpeg and face finder.
 
-    The clip steps are listed here in order. To add intros, outros or captions later, add their
-    step to this list (before `RenderClip` to change the picture, after it to post-process).
+    The clip steps are listed here in order. To add captions later, add their step to this list
+    (before `RenderClip` to prepare the words, after it to post-process the file).
     """
     folders = JobFolders(settings.temp_dir, settings.cache_dir, settings.output_dir)
     broker = EventBroker()
     downloader = YtDlpProcessDownloader()
+    probe = FfprobeMediaProbe()
+    renderer = FfmpegClipRenderer(settings.temp_dir)
     pipeline = ClipPipeline(
         [
-            AcquireMedia(downloader, FfprobeMediaProbe()),
+            AcquireMedia(downloader, probe),
             FindSpeaker(MediaPipeSubjectFinder(settings.models_dir)),
-            RenderClip(FfmpegClipRenderer(settings.temp_dir)),
+            RenderClip(renderer),
         ]
     )
     runner = JobRunner(SqliteJobRepository(settings.db_path), downloader, pipeline, folders, broker)
+    # Clip jobs and previews share one slot: only one heavy job runs at a time.
+    slot = HeavySlot()
     return Runtime(
         folders,
-        JobWorker(runner),
+        JobWorker(runner, slot),
         broker,
         ShutilDiskSpace(),
         FfmpegThumbnailMaker(settings.thumbnails_dir),
         SystemFolderOpener(),
+        StylePreviewService(downloader, probe, renderer, folders, slot),
     )

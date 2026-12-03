@@ -4,7 +4,7 @@ import StyleView from './StyleView.vue'
 
 <template>
   <Story title="Features/StyleView">
-    <Variant title="Placeholder">
+    <Variant title="No video chosen yet">
       <StyleView />
     </Variant>
   </Story>

@@ -233,12 +233,109 @@
       "unknown": "Something went wrong. Try again.",
       "backend_unreachable": "The app could not reach its local server. Check that it is running."
     },
-    "create": "Create {count} clip | Create {count} clips",
     "keepDownloads": {
       "label": "Keep downloaded videos",
       "hint": "Saves the full video on this PC, so making more clips from it later needs no new download.",
       "failed": "The setting could not be saved. Try again."
     },
+    "next": "Next: Add a style"
+  },
+  "style": {
+    "title": "Make it stand out",
+    "description": "Optional. Add an intro and an outro to every clip, or just press Create.",
+    "empty": {
+      "title": "Choose a video first",
+      "description": "Go back and paste a link or pick a file. Then you can style your clips here."
+    },
+    "intro": {
+      "title": "Intro",
+      "description": "The first seconds of every clip.",
+      "templates": {
+        "none": {
+          "title": "None",
+          "description": "No intro. The clip starts right away."
+        },
+        "hook_text": {
+          "title": "Hook text",
+          "description": "Big bold text pops in over the first seconds."
+        },
+        "title_card": {
+          "title": "Title card",
+          "description": "A short card with your title, then the clip."
+        },
+        "zoom_punch_in": {
+          "title": "Zoom punch-in",
+          "description": "A slow zoom in the first seconds. No text."
+        },
+        "fade_in": {
+          "title": "Fade in",
+          "description": "The clip starts from black."
+        }
+      }
+    },
+    "outro": {
+      "title": "Outro",
+      "description": "The last seconds of every clip.",
+      "templates": {
+        "none": {
+          "title": "None",
+          "description": "No outro. The clip ends as it is."
+        },
+        "follow_for_more": {
+          "title": "Follow for more",
+          "description": "A text card after the clip."
+        },
+        "part_teaser": {
+          "title": "Part 2 teaser",
+          "description": "A numbered card: Part 2 is coming."
+        },
+        "fade_out": {
+          "title": "Fade out",
+          "description": "The clip ends by fading to black."
+        }
+      }
+    },
+    "fields": {
+      "hook_text": "Hook text",
+      "title_card": "Title",
+      "follow_for_more": "Card text",
+      "part_teaser": "Headline"
+    },
+    "defaults": {
+      "hook_text": "Wait for it…",
+      "title_card": "Your title",
+      "follow_for_more": "Follow for more",
+      "part_teaser": "Part 2 is coming"
+    },
+    "textHelper": "Characters: {count} / {max}. Long text shrinks to fit.",
+    "teaserHelper": "Characters: {count} / {max}. Each clip also shows its part number; the last clip shows only that.",
+    "preview": {
+      "title": "Preview",
+      "description": "The first clip with your style, at lower quality.",
+      "partLabel": "Which part of the clip to preview",
+      "intro": "Intro",
+      "outro": "Outro",
+      "videoLabel": "Preview of the first clip with your style",
+      "preparing": "Preparing preview…",
+      "waiting": "Waiting for the running job to finish…",
+      "empty": "Pick an intro or an outro to see a preview here.",
+      "notYet": "Your preview appears here.",
+      "failed": "The preview could not be made. You can still create the clips.",
+      "retry": "Try again",
+      "followNote": "The preview shows the center. The speaker is followed while the clips are made."
+    },
+    "summary": {
+      "none": "No style: the clips are made as they are.",
+      "chosen": "Intro: {intro}. Outro: {outro}."
+    },
+    "errors": {
+      "saveTitle": "Your style could not be saved.",
+      "no_source": "The video changed. Go back and choose it again.",
+      "text_too_long": "A text is too long. Shorten it to 40 characters.",
+      "unknown": "Something went wrong. Try again.",
+      "backend_unreachable": "The app could not reach its local server. Check that it is running."
+    },
+    "create": "Create {count} clip | Create {count} clips",
     "startErrors": {
       "title": "The clips could not be started.",
       "no_source": "The video changed. Go back and choose it again.",
@@ -249,10 +346,6 @@
       "unknown": "Something went wrong. Try again.",
       "backend_unreachable": "The app's backend is not running. Start the app with scripts/start.ps1."
     }
-  },
-  "style": {
-    "title": "Style",
-    "description": "Intro and outro templates and captions will be configured here."
   },
   "results": {
     "title": "Results",

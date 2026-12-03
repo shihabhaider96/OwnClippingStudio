@@ -30,9 +30,11 @@ from app.application.result_use_cases import (
     clip_file,
     find_clip,
 )
+from app.application.style_ports import StyleRepository
 from app.domain.job import JobError, JobErrorCode
 from app.infrastructure.clip_settings_repository import SqliteClipSettingsRepository
 from app.infrastructure.job_repository import SqliteAppSettingsRepository, SqliteJobRepository
+from app.infrastructure.style_repository import SqliteStyleRepository
 from app.runtime import Runtime
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -83,7 +85,13 @@ def get_clip_settings_repository(settings: SettingsDep) -> ClipSettingsRepositor
     return SqliteClipSettingsRepository(settings.db_path)
 
 
+def get_style_repository(settings: SettingsDep) -> StyleRepository:
+    """Style store; override in tests."""
+    return SqliteStyleRepository(settings.db_path)
+
+
 JobsDep = Annotated[JobRepository, Depends(get_job_repository)]
+StyleRepoDep = Annotated[StyleRepository, Depends(get_style_repository)]
 
 
 @router.post("", response_model=JobResponse, status_code=201)
@@ -93,10 +101,20 @@ def start_job(
     jobs: JobsDep,
     app_settings: Annotated[AppSettingsRepository, Depends(get_app_settings_repository)],
     runtime: RuntimeDep,
+    styles: StyleRepoDep,
 ) -> JobResponse:
-    """Start making the clips of the current video with the saved clip settings."""
+    """Start making the clips of the current video with the saved clip settings and style."""
+    # A preview still being made is no longer needed and would only make the clips wait.
+    runtime.previews.cancel()
     job = StartJob(
-        sources, clip_settings, jobs, app_settings, runtime.disk, runtime.folders, runtime.worker
+        sources,
+        clip_settings,
+        jobs,
+        app_settings,
+        runtime.disk,
+        runtime.folders,
+        runtime.worker,
+        styles,
     ).execute()
     return JobResponse.from_domain(job, str(runtime.folders.output))
 
@@ -126,6 +144,7 @@ def cancel_job(job_id: str, jobs: JobsDep, runtime: RuntimeDep) -> JobResponse:
 @router.post("/{job_id}/retry", response_model=JobResponse)
 def retry_failed_clips(job_id: str, jobs: JobsDep, runtime: RuntimeDep) -> JobResponse:
     """Make every failed clip of the job again."""
+    runtime.previews.cancel()
     job = RetryClips(jobs, runtime.worker, runtime.broker).execute(job_id)
     return JobResponse.from_domain(job, str(runtime.folders.output))
 
@@ -133,6 +152,7 @@ def retry_failed_clips(job_id: str, jobs: JobsDep, runtime: RuntimeDep) -> JobRe
 @router.post("/{job_id}/clips/{position}/retry", response_model=JobResponse)
 def retry_clip(job_id: str, position: int, jobs: JobsDep, runtime: RuntimeDep) -> JobResponse:
     """Make one failed clip again."""
+    runtime.previews.cancel()
     job = RetryClips(jobs, runtime.worker, runtime.broker).execute(job_id, position)
     return JobResponse.from_domain(job, str(runtime.folders.output))
 

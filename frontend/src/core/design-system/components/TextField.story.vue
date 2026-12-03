@@ -21,6 +21,14 @@ const invalid = ref('not a link')
     <Variant title="Filled"
       ><ThemePair><TextField v-model="filled" label="Video link" /></ThemePair
     ></Variant>
+    <Variant title="Limited length"
+      ><ThemePair
+        ><TextField
+          v-model="filled"
+          label="Hook text"
+          :maxlength="40"
+          hint="Characters: 31 / 40. Long text shrinks to fit." /></ThemePair
+    ></Variant>
     <Variant title="Disabled"
       ><ThemePair><TextField v-model="filled" label="Video link" disabled /></ThemePair
     ></Variant>

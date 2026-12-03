@@ -203,7 +203,7 @@ Automated tests use fakes and temporary folders only.
 | 4 | Clip Settings: auto split, manual timeline, output formats, crop preview | ✅ |
 | 5 | Processing engine: section download, FFmpeg framing, face tracking, jobs, progress | ✅ |
 | 6 | Results: progress, play, download, delete, retry, open folder, cleanup | ✅ |
-| 7 | Style: intro/outro templates with preview | ⬜ |
+| 7 | Style: intro/outro templates with preview | ✅ |
 | 8 | Captions: faster-whisper, editor, caption styles, .srt | ⬜ |
 | 9 | Polish + testing: edge cases, long videos, live streams, README | ⬜ |
 
@@ -213,8 +213,8 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** None (Task 7 is next)
-**Last completed task:** Task 6: Results screen (2026-12-03), plus a fix round (safety rule, local file card and thumbnail, smarter clip thumbnails).
+**Current task:** None (Task 8 is next)
+**Last completed task:** Task 7: Style step with intro/outro templates and preview (2026-12-03).
 **Overall state:** Skeleton runs end to end. Frontend and backend lint, type-check, tests and build pass.
 
 ### What works now
@@ -247,12 +247,12 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 - Processing engine (Task 5): `POST /api/jobs` (needs a chosen video + saved clip settings), `GET /api/jobs/latest`,
   `GET /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`, `GET /api/jobs/{id}/events` (SSE), `GET/PUT /api/app-settings`
   (`keep_downloads`). One job at a time; jobs and clips live in SQLite (migration `0004`) and resume after a restart.
-  Pipeline = list of steps in `app/runtime.py` (`AcquireMedia` -> `FindSpeaker` -> `RenderClip`); **Style and captions
-  add their step there**. Output: `Videos\OwnClipping\<title>_clip<n>.mp4` (env `OWNCLIPPING_OUTPUT_DIR` overrides it, tests
+  Pipeline = list of steps in `app/runtime.py` (`AcquireMedia` -> `FindSpeaker` -> `RenderClip`); Style is drawn inside
+  `RenderClip`. Output: `Videos\OwnClipping\<title>_clip<n>.mp4` (env `OWNCLIPPING_OUTPUT_DIR` overrides it, tests
   use `data/output`). Face detection: MediaPipe Tasks, model downloaded once to `data/models`. Domain ports of the Android
   CropPath/PlanCropPath/SubjectTracking/VerticalFraming/ClipFileNamer rules are in `domain/crop_path.py`,
   `vertical_framing.py`, `clip_naming.py`. Frontend: `core/api/jobClient.ts`, `features/results/jobStore.ts` + `ResultsView`
-  (simple progress view), `features/app-settings`, `SwitchField`. "Create N clips" skips the Style step until Task 7.
+  (simple progress view), `features/app-settings`, `SwitchField`.
 - Results (Task 6): `GET /api/jobs/{id}/clips/{n}/file[?download=true]` (range streaming, output folder only),
   `.../thumbnail` (cached in `data/thumbnails`), `DELETE /api/jobs/{id}/clips/{n}` (clip row stays as `deleted`),
   `POST .../clips/{n}/retry` and `POST /api/jobs/{id}/retry`, `POST /api/jobs/{id}/open-folder[?position=n]`,
@@ -260,6 +260,15 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
   Frontend: `ResultsView` (processing + done states), `jobStore` actions, `SuccessBanner`, `ClipCard`,
   `VideoPlayerDialog`; `StepScreen` has `stay` and a `secondary` slot. Results' ONE primary button is "Open folder",
   secondary "Make more clips". `ClipStatus.is_made` (done or deleted) is what the runner skips and counts.
+- Style step (Task 7): Clips ("Next: Add a style") -> Style (the "Create N clips" button) -> Results.
+  `GET/PUT /api/style` (saved per video, migration `0005`, copied into `jobs.style`), `POST/DELETE /api/style/preview`,
+  `GET /api/style/preview/{id}/events` (SSE) and `/file`. Rules ported from Android in `domain/{clip_style,
+  template_catalog,style_timeline,safe_area,text_fit,part_numbering,style_animation,style_layout}.py`.
+  `infrastructure/ffmpeg_style.py` builds one filter graph (zoom, hook text layer, cards, fades), so a styled clip is
+  encoded once inside `RenderClip`. Fonts + OFL texts in `app/assets/fonts` (`LICENSES.md`), measured with Pillow.
+  `application/style_preview.py` renders 540x960 previews on its own thread; `HeavySlot` is shared with the job worker
+  (one heavy job at a time) and starting or retrying a job cancels the preview. Frontend: `core/api/styleClient.ts`,
+  `features/style` (`styleStore` with the 800 ms preview debounce, `TemplateSection`, `StylePreviewPanel`).
 - Thumbnails: `FfmpegThumbnailMaker.thumbnail(key, video, duration, first_fraction)` tries the preferred moment
   (clips: middle, local source files: 10%) and skips almost-black frames (tiny gray frame, mean < 20/255), then
   tries 50/25/75/10/90%. A local file source reports `file_name`, `file_size_bytes`, `folder`, `file_path` and its
@@ -269,8 +278,13 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 - Data lives in `data/` (db, temp, output, models), git-ignored.
 
 ### Important notes for the next task
+- Task 8 (captions): add them to the FFmpeg graph in `ffmpeg_style.py` / `RenderRequest` so clips stay encoded once;
+  keep captions inside `domain/safe_area.py`, include them in the preview key (`styleStore.previewKey`) and the preview
+  request, and run whisper inside the shared `HeavySlot`.
+- Known issue from Task 5 (seen in code, untested): `JobWorker.stop()` cancels the running job's token, so closing the
+  backend appears to mark the job cancelled instead of resuming it.
 - Real tests follow the Safety rule in Section 8 (own port such as 8765, temp data and output folders, clean up afterwards).
-- Pinned backend deps now include `mediapipe`, `numpy`, `opencv-contrib-python`. Real FFmpeg tests (`test_ffmpeg_render_real.py`) skip when ffmpeg is missing.
+- Pinned backend deps now include `mediapipe`, `numpy`, `opencv-contrib-python`, `pillow`. Real FFmpeg tests (`test_ffmpeg_render_real.py`) skip when ffmpeg is missing.
 - Tests that start the app pass `create_app(settings, runtime)` with fakes from `tests/job_fakes.py`; never run real yt-dlp/FFmpeg in unit tests.
 - Dev URL is http://localhost:5173 (port 80 needs admin rights on Windows).
 - Backend venv: `backend/.venv`; run `.venv\Scripts\ruff`, `mypy`, `pytest`. Use the official `httpx` (pinned) for TestClient; its one Starlette deprecation warning is silenced by a narrow `filterwarnings` entry in `pyproject.toml`. Never add look-alike packages (e.g. `httpx2`).

@@ -4,8 +4,10 @@ import { createMemoryHistory } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import * as client from './core/api/client'
+import * as clipSettingsClient from './core/api/clipSettingsClient'
 import * as jobClient from './core/api/jobClient'
 import * as sourceClient from './core/api/sourceClient'
+import * as styleClient from './core/api/styleClient'
 import { createAppI18n } from './i18n'
 import { createAppRouter } from './router'
 
@@ -73,12 +75,16 @@ describe('App', () => {
     expect(wrapper.find('[aria-current="step"]').text()).toContain('Source')
   })
 
-  it('walks from the video to the results; "Create" starts the job and skips Style for now', async () => {
+  it('walks from the video through Clips and Style to the results', async () => {
+    vi.spyOn(clipSettingsClient, 'fetchClipSettings').mockResolvedValue(null)
+    vi.spyOn(clipSettingsClient, 'saveClipSettings').mockImplementation(async (data) => data)
+    vi.spyOn(styleClient, 'fetchStyle').mockResolvedValue(null)
+    vi.spyOn(styleClient, 'saveStyle').mockImplementation(async (data) => data)
     vi.spyOn(jobClient, 'startJob').mockResolvedValue(finishedJob)
     vi.spyOn(jobClient, 'fetchAppSettings').mockResolvedValue({ keepDownloads: false })
     vi.spyOn(jobClient, 'fetchStorage').mockRejectedValue(new Error('not needed here'))
     const { wrapper, router } = await mountAt('/source')
-    for (const expected of ['/clips', '/results']) {
+    for (const expected of ['/clips', '/style', '/results']) {
       await wrapper.find('.primary-button').trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.path).toBe(expected)

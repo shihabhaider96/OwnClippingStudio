@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.application.clip_pipeline import AcquireMedia, ClipPipeline, FindSpeaker, RenderClip
+from app.application.heavy_work import HeavySlot
 from app.application.job_ports import (
     Cancelled,
     CancelToken,
@@ -17,6 +18,7 @@ from app.application.job_ports import (
 from app.application.job_runner import JobRunner
 from app.application.job_worker import JobWorker
 from app.application.source_ports import MediaFileInfo
+from app.application.style_preview import StylePreviewService
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode
 from app.domain.crop_path import SubjectSample
 from app.domain.download_plan import DownloadMode
@@ -182,13 +184,15 @@ def make_engine(tmp_path: Path, db_path: Path) -> Engine:
 
 def make_runtime(engine: Engine, disk: FakeDisk | None = None) -> Runtime:
     """A runtime (worker + broker) around a test engine; its worker uses the engine's runner."""
+    slot = HeavySlot()
     return Runtime(
         engine.folders,
-        JobWorker(engine.runner),
+        JobWorker(engine.runner, slot),
         EventBroker(),
         disk or FakeDisk(),
         FakeThumbnails(),
         FakeOpener(),
+        StylePreviewService(engine.downloader, engine.probe, engine.renderer, engine.folders, slot),
     )
 
 

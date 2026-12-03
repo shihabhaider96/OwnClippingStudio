@@ -16,7 +16,9 @@ from app.application.job_runner import cleanup_leftovers, find_cached
 from app.application.job_worker import JobWorker
 from app.application.preview_ports import ClipSettingsRepository
 from app.application.source_ports import SourceRepository
+from app.application.style_ports import StyleRepository
 from app.domain.clip_settings import clips_of, whole_seconds
+from app.domain.clip_style import ClipStyle
 from app.domain.disk_estimate import DiskEstimate, estimate_job, find_shortage
 from app.domain.download_plan import cache_key, choose_download_mode
 from app.domain.job import (
@@ -56,7 +58,7 @@ def snapshot_event(job: Job) -> ProgressEvent:
 
 
 class StartJob:
-    """Create a job from the current video and clip settings, if the disk has room."""
+    """Create a job from the current video, clip settings and style, if the disk has room."""
 
     def __init__(
         self,
@@ -67,6 +69,7 @@ class StartJob:
         disk: DiskSpace,
         folders: JobFolders,
         worker: JobWorker,
+        styles: StyleRepository,
     ) -> None:
         """Wire the stores, the disk check, the folders and the worker."""
         self._sources = sources
@@ -76,6 +79,7 @@ class StartJob:
         self._disk = disk
         self._folders = folders
         self._worker = worker
+        self._styles = styles
 
     def execute(self) -> Job:
         """Validate, estimate disk space, store the job and hand it to the worker.
@@ -115,6 +119,7 @@ class StartJob:
             settings=settings,
             download_mode=mode,
             keep_downloads=keep,
+            style=self._styles.current(source.id) or ClipStyle(),
             created_at=datetime.now(UTC).isoformat(),
             clips=[
                 ClipJob(id=uuid.uuid4().hex, job_id=job_id, position=number, clip=clip)

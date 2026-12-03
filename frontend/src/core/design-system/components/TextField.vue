@@ -13,6 +13,8 @@ const props = withDefaults(
     type?: 'text' | 'url' | 'search'
     /** Example value shown while empty. */
     placeholder?: string
+    /** The most characters that can be typed. */
+    maxlength?: number
     /** Virtual keyboard / autofill hint, e.g. `numeric`. */
     inputmode?: 'text' | 'numeric' | 'url'
     /** Disables the field. */
@@ -25,6 +27,7 @@ const props = withDefaults(
     error: undefined,
     type: 'text',
     placeholder: undefined,
+    maxlength: undefined,
     inputmode: undefined,
     disabled: false,
     large: false,
@@ -56,6 +59,7 @@ const message = computed(() => props.error ?? props.hint)
       :class="{ 'text-field__input--error': error, 'text-field__input--large': large }"
       :type="type"
       :placeholder="placeholder"
+      :maxlength="maxlength"
       :inputmode="inputmode"
       :disabled="disabled"
       :aria-invalid="error ? 'true' : undefined"

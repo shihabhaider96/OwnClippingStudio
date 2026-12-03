@@ -2,6 +2,98 @@
 
 Task reports, newest first.
 
+## Task 7: Style step (intro and outro templates with preview)  (2026-12-03)
+
+### Summary
+The Style step is back between Clip Settings and Results, like in the Android app. Every clip can get an
+intro (None, Hook text, Title card, Zoom punch-in, Fade in) and an outro (None, Follow for more, Part 2
+teaser, Fade out), drawn by FFmpeg with the bundled OFL fonts Anton, Poppins and Bebas Neue. The screen shows
+a real rendered preview of the first clip. The style is saved per video and copied into the job.
+Checks: backend ruff, ruff format, mypy and pytest (461) pass; frontend lint, type-check, test (394), build
+and story build (45 stories, 150 variants) pass. A real run on a separate test backend (port 8765, temporary
+data and output folders, deleted afterwards; port 8000 untouched) with a generated local video: previews
+appeared about 2 s after choosing a template, the style was still there after a reload and a backend restart,
+and 3 styled 10 s clips came out at 14 s (1.5 s title card + clip + 2.5 s teaser) numbered correctly.
+
+### What was implemented
+- **Flow**: Clip Settings' button is now "Next: Add a style"; Style holds the one "Create N clips" button.
+  The default is "None / None", so Create works at once.
+- **Templates**: Hook text pops in over the first 2.5 s; Title card is a 1.5 s card before the clip; Zoom
+  punch-in zooms during the first 1.5 s; Fade in / Fade out take 0.7 s; Follow for more and Part 2 teaser are
+  2.5 s cards after the clip. Texts are editable (max 40 characters, empty = the default text).
+- **Part 2 teaser**: headline "Part N is coming" (or your own) plus "Part k of n"; the last clip shows only
+  "Part n of n". The numbers come from the clip's position in the job, so a retry keeps them.
+- **Safe area**: text stays inside top 10%, bottom 20%, sides 8%; it wraps and shrinks, and is never cut.
+  Widths are measured from the real font files.
+- **Preview**: the first 5 s (intro) or last 4 s (outro) of the first clip at 540x960 (Original format: same
+  shape, short side up to 540). It starts 800 ms after the last change, cancels the running render, and keeps
+  the last video visible meanwhile. For a link only that padded section is downloaded and then reused.
+- **One heavy job at a time**: previews and clip jobs share one lock. A preview waits for a running job, and
+  pressing Create or Retry cancels the preview.
+- **Storage**: migration `0005` (`style_session` table, `jobs.style` column).
+- **API**: `GET/PUT /api/style`, `POST/DELETE /api/style/preview`, `GET /api/style/preview/{id}/events` (SSE)
+  and `.../{id}/file`.
+- **Layout fixes found in the real run**: the right-hand preview now really stays in view while the settings
+  scroll (`AppShell`, also helps Clip Settings), and option cards in a row align their text at the top.
+
+### Files created
+`LICENSES.md`. Backend: `app/assets/fonts/` (3 fonts, 3 OFL texts); `app/domain/{clip_style,template_catalog,
+template_texts,style_timeline,safe_area,text_fit,part_numbering,style_animation,style_layout,style_preview}.py`;
+`app/application/{heavy_work,style_ports,style_use_cases,style_preview}.py`;
+`app/infrastructure/{ffmpeg_style,font_metrics,style_repository}.py`, `migrations/0005_style.sql`;
+`app/api/style.py`; `tests/{test_style_domain,test_style_layout,test_ffmpeg_style,test_ffmpeg_style_real,
+test_style_api}.py`.
+Frontend: `core/api/styleClient.ts` (+test); `features/style/{styleStore.ts,templates.ts,styleFixtures.ts,
+styleStore.test.ts,StyleView.test.ts}`; `features/style/components/{TemplateSection,StylePreviewPanel}` (.vue,
+stories, tests); `features/results/useStartErrorText.ts`.
+
+### Files changed
+Backend: `app/domain/job.py`, `app/application/{clip_pipeline,job_ports,job_use_cases,job_worker,
+source_ports}.py`, `app/infrastructure/{ffmpeg_commands,ffmpeg_render,job_repository,media_probe,process}.py`,
+`app/api/{jobs,schemas}.py`, `app/main.py`, `app/runtime.py`, `requirements.txt` (`pillow==13.0.0`),
+`tests/{job_fakes,test_source_infrastructure}.py`.
+Frontend: `features/style/{StyleView.vue,StyleView.story.vue}`, `features/clip-settings/ClipSettingsView.vue`
+(+test), `core/design-system/{tokens.css,components/TextField.vue,TextField.story.vue,AppShell.vue,
+OptionCard.vue}`, `locales/en.json`, `App.test.ts`. Docs: `CLAUDE.md`, this file.
+
+### Design decisions
+- Rules are ported from `ClipStyle.kt`, `TemplateCatalog.kt`, `StyleTimeline.kt`, `SafeArea.kt`, `TextFit.kt`,
+  `PartNumbering.kt` and `StyleAnimation.kt` with their test cases. The Android project was only read.
+- One difference from Android: it keeps a custom teaser headline on the last clip too; here the last clip
+  shows only "Part n of n", as the task asked.
+- A styled clip is encoded once: the style is part of the render step's FFmpeg graph, not a second pass.
+- The zoom uses FFmpeg's `perspective` filter, evaluated per frame: smooth and cheap on this CPU (a 5 s
+  1080x1920 test took 3.2 s against 2.4 s without it).
+- Texts reach FFmpeg through text files with expansion off, and fonts are copied into a per-render work folder,
+  so quotes, colons, `%` or Windows paths cannot break a filter.
+- Pillow (free, now pinned) measures the text, so the pure layout rules decide sizes before FFmpeg draws.
+
+### How to test (step by step on the PC)
+1. Close the running app and start `scripts\start.ps1` again (it installs Pillow by itself).
+2. Choose a video, set the clips, press "Next: Add a style".
+3. Pick "Hook text" and type a long sentence: about a second after you stop, the preview on the right shows it,
+   smaller if needed, and inside the frame.
+4. Pick "Part 2 teaser": the preview switches to the outro. Try "Title card", "Zoom punch-in", the fades and
+   "Follow for more"; use Intro / Outro above the preview to switch.
+5. Reload the page: your choices are still there. Press "Create N clips" and play the first and the last clip:
+   the first says "Part 2 is coming / Part 1 of N", the last only "Part N of N".
+6. Delete or fail one clip and retry it (failed clips only): its part number stays the same.
+7. Choose None / None: clips are made exactly as before.
+
+### Known issues / limitations
+- The bundled fonts have no emoji and only cover Latin scripts.
+- A custom teaser headline is the same on every clip except the last; only the default one counts up.
+- With "Follow the person" the preview is a center crop; the real clips follow the speaker.
+- While clips are being made, a preview waits until the job is over.
+- Preview of a link was covered by tests with a fake downloader; the real run used a local video file. Please
+  try one real link.
+- Older issue noticed while reading the Task 5 code (not changed, not tested): closing the backend during a job
+  appears to mark that job "cancelled" (`JobWorker.stop` cancels its token) instead of resuming it at the next
+  start. Worth a small fix task.
+
+### Suggested commit message
+`feat: style step with intro and outro templates, safe-area text and rendered preview`
+
 ## Fix: safety rule, Source screen and thumbnails  (2026-12-03)
 
 ### Summary
