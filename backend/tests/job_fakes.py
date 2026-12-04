@@ -52,6 +52,8 @@ class FakeDownloader:
         self.fail_section_starting: int | None = None
         self.ticks = 1
         self.audio: list[tuple[str, tuple[int, int]]] = []
+        # Links whose whole sound was fetched.
+        self.sound: list[str] = []
 
     def download_audio_section(
         self,
@@ -66,6 +68,20 @@ class FakeDownloader:
         if self.error:
             raise self.error
         self.audio.append((url, section))
+        on_progress(1.0)
+        path = target_stem.with_suffix(".m4a")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"sound")
+        return path
+
+    def download_audio(
+        self, url: str, target_stem: Path, on_progress: ProgressCallback, cancel: CancelToken
+    ) -> Path:
+        """Pretend to fetch the sound of the whole video."""
+        cancel.raise_if_cancelled()
+        if self.error:
+            raise self.error
+        self.sound.append(url)
         on_progress(1.0)
         path = target_stem.with_suffix(".m4a")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -214,6 +230,10 @@ class FakeModel:
     def is_ready(self, quality: CaptionQuality) -> bool:
         """Whether this model counts as downloaded."""
         return quality in self.ready
+
+    def missing_bytes(self, quality: CaptionQuality) -> int:
+        """A stand-in size until the model counts as downloaded."""
+        return 0 if quality in self.ready else 100
 
     def ensure(
         self, quality: CaptionQuality, on_progress: ProgressCallback, cancel: CancelToken
@@ -375,6 +395,8 @@ def make_runtime(
 ) -> Runtime:
     """A runtime (worker + broker) around a test engine; its worker uses the engine's runner.
 
+    The search for moments runs on the fakes of `tests/moment_fakes.py`.
+
     The database lies in the engine's work folder, which is the app's data folder.
     """
     slot = HeavySlot()
@@ -391,6 +413,10 @@ def make_runtime(
     previews = StylePreviewService(
         engine.downloader, engine.probe, engine.renderer, engine.folders, slot
     )
+    # Imported here: the moment fakes build on the fakes of this module.
+    from tests.moment_fakes import make_search
+
+    search = make_search(engine, slot)
     chosen = SqliteStorageSettings(engine.folders.work / "jobs.db")
     space = disk or FakeDisk()
     storage = FolderService(
@@ -403,6 +429,7 @@ def make_runtime(
         captions,
         previews,
         slot,
+        also_busy=lambda: search.service.is_searching,
     )
     return Runtime(
         engine.folders,
@@ -416,6 +443,7 @@ def make_runtime(
         slot,
         storage,
         GraphicsService(graphics or FakeGraphicsProbe(), chosen),
+        search.service,
     )
 
 

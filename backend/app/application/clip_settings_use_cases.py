@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+from app.application.moment_ports import MomentRepository
+from app.application.moment_use_cases import picked_moments
 from app.application.preview_ports import (
     ClipSettingsRepository,
     FrameGrabber,
@@ -9,11 +13,14 @@ from app.application.preview_ports import (
     StreamResolver,
 )
 from app.application.source_ports import SourceRepository
+from app.domain.captions import video_key
 from app.domain.clip_settings import (
+    ClipRange,
     ClipSettings,
     OutputMode,
     SettingsError,
     SettingsErrorCode,
+    SplitMode,
     validate_settings,
     whole_seconds,
 )
@@ -56,10 +63,16 @@ class GetClipSettings:
 class SaveClipSettings:
     """Validate and store the settings so a reload keeps them."""
 
-    def __init__(self, sources: SourceRepository, settings: ClipSettingsRepository) -> None:
+    def __init__(
+        self,
+        sources: SourceRepository,
+        settings: ClipSettingsRepository,
+        moments: MomentRepository,
+    ) -> None:
         """Wire the stores."""
         self._sources = sources
         self._settings = settings
+        self._moments = moments
 
     def execute(self, settings: ClipSettings) -> ClipSettings:
         """Store `settings` after checking them against the current video.
@@ -71,6 +84,14 @@ class SaveClipSettings:
         if settings.source_id != source.id:
             raise SettingsError(SettingsErrorCode.NO_SOURCE, "The video changed.")
         total = whole_seconds(source.duration_seconds or 0)
+        if settings.split_mode is SplitMode.MOMENTS:
+            # The moment list is the truth for what was picked; the browser only says "use it".
+            picked = picked_moments(self._moments.current(), video_key(source))
+            settings = replace(
+                settings,
+                moment_clips=tuple(ClipRange(m.start_ms / 1000, m.end_ms / 1000) for m in picked),
+                moment_ids=tuple(m.id for m in picked),
+            )
         validate_settings(settings, total, source.is_vertical)
         self._settings.save(settings)
         return settings

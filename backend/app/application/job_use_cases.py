@@ -17,9 +17,12 @@ from app.application.job_ports import (
 )
 from app.application.job_runner import cleanup_leftovers, find_cached
 from app.application.job_worker import JobWorker
+from app.application.moment_ports import MomentRepository
+from app.application.moment_use_cases import clip_extras
 from app.application.preview_ports import ClipSettingsRepository
 from app.application.source_ports import SourceRepository
 from app.application.style_ports import StyleRepository
+from app.domain.captions import video_key
 from app.domain.clip_settings import clips_of, whole_seconds
 from app.domain.clip_style import ClipStyle
 from app.domain.disk_estimate import DiskEstimate, estimate_job, find_shortage
@@ -75,6 +78,7 @@ class StartJob:
         styles: StyleRepository,
         captions: CaptionRepository,
         caption_job: CaptionService,
+        moments: MomentRepository,
     ) -> None:
         """Wire the stores, the disk check, the folders, the worker and the caption job."""
         self._sources = sources
@@ -87,6 +91,7 @@ class StartJob:
         self._styles = styles
         self._captions = captions
         self._caption_job = caption_job
+        self._moments = moments
 
     def execute(self, expected_source_id: str | None = None) -> Job:
         """Validate, estimate disk space, store the job and hand it to the worker.
@@ -116,6 +121,8 @@ class StartJob:
             raise JobError(JobErrorCode.JOB_RUNNING)
         total = whole_seconds(source.duration_seconds)
         ranges = clips_of(settings, total)
+        if not ranges:
+            raise JobError(JobErrorCode.NO_SETTINGS, "No clips are chosen.")
         style = self._styles.current(source.id) or ClipStyle()
         session = self._captions.current()
         if session is not None and session.status.is_active:
@@ -140,6 +147,9 @@ class StartJob:
         heights = [h for h in source.available_heights if h <= _MAX_HEIGHT]
         estimate = estimate_job(ranges, total, mode, max(heights) if heights else None)
         self._check_space(estimate)
+        extras = clip_extras(
+            settings, style, self._moments.current(), video_key(source), len(ranges)
+        )
         job_id = uuid.uuid4().hex
         job = Job(
             id=job_id,
@@ -156,6 +166,8 @@ class StartJob:
                     position=number,
                     clip=clip,
                     captions=words.lines_of(number) if words else (),
+                    hook_text=extras[number - 1][0],
+                    cold_open=extras[number - 1][1],
                 )
                 for number, clip in enumerate(ranges, start=1)
             ],

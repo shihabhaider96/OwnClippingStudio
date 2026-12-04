@@ -7,6 +7,7 @@ video (or there are many of them) one full download is faster than many section 
 from __future__ import annotations
 
 import hashlib
+import math
 from enum import StrEnum
 from pathlib import PurePath
 
@@ -33,7 +34,8 @@ class DownloadMode(StrEnum):
 
 def padded_range(clip: ClipRange, total: int) -> tuple[int, int]:
     """The section to download for `clip`: the clip plus padding, kept inside [0, total]."""
-    return max(0, clip.start - PADDING_SECONDS), min(total, clip.end + PADDING_SECONDS)
+    start = max(0, math.floor(clip.start) - PADDING_SECONDS)
+    return start, min(total, math.ceil(clip.end) + PADDING_SECONDS)
 
 
 def covered_seconds(clips: list[ClipRange], total: int) -> int:

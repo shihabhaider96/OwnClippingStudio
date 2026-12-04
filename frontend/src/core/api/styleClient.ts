@@ -24,6 +24,10 @@ export interface StyleData {
   introText: string
   outroText: string
   captions: CaptionSettingsData
+  /** Clips made from moments: "Hook text" shows each moment's own hook line. */
+  aiHook: boolean
+  /** Clips made from moments: the most striking line is played first. */
+  coldOpen: boolean
 }
 
 /** The state of a preview; `error` is a stable code. */
@@ -41,6 +45,8 @@ interface StyleDto {
   intro_text: string
   outro_text: string
   captions: CaptionSettingsDto
+  ai_hook: boolean
+  cold_open: boolean
 }
 
 /** Converts the backend shape into the UI shape. */
@@ -52,6 +58,8 @@ function fromDto(dto: StyleDto): StyleData {
     introText: dto.intro_text,
     outroText: dto.outro_text,
     captions: captionSettingsFromDto(dto.captions),
+    aiHook: dto.ai_hook,
+    coldOpen: dto.cold_open,
   }
 }
 
@@ -64,6 +72,8 @@ function toDto(data: StyleData): StyleDto {
     intro_text: data.introText,
     outro_text: data.outroText,
     captions: captionSettingsToDto(data.captions),
+    ai_hook: data.aiHook,
+    cold_open: data.coldOpen,
   }
 }
 

@@ -52,9 +52,10 @@ export function partToShow(
   intro: IntroTemplate,
   outro: OutroTemplate,
   captions: CaptionTemplate,
+  coldOpen = false,
 ): PreviewPart {
   const chosen: Record<PreviewPart, boolean> = {
-    intro: intro !== 'none',
+    intro: intro !== 'none' || coldOpen,
     outro: outro !== 'none',
     captions: captions !== 'none',
   }

@@ -10,6 +10,7 @@ import {
   type SplitMode,
 } from '@/core/api/clipSettingsClient'
 import { clamp } from '@/core/utils/range'
+import { useMomentsStore } from '@/features/moments/momentsStore'
 import { useSourceStore } from '@/features/source/sourceStore'
 import {
   DEFAULT_COUNT,
@@ -74,6 +75,7 @@ export interface SeekRequest {
  */
 export const useClipSettingsStore = defineStore('clipSettings', () => {
   const sourceStore = useSourceStore()
+  const momentsStore = useMomentsStore()
 
   const splitMode = ref<SplitMode>('auto')
   const lengthSeconds = ref(DEFAULT_LENGTH)
@@ -101,11 +103,12 @@ export const useClipSettingsStore = defineStore('clipSettings', () => {
   const lengthChips = computed(() => visibleLengths(total.value))
   const maxClips = computed(() => maxCount(total.value, lengthSeconds.value, startFrom.value))
   const countChips = computed(() => visibleCounts(maxClips.value))
-  const clips = computed<ClipRangeData[]>(() =>
-    splitMode.value === 'manual'
+  const clips = computed<ClipRangeData[]>(() => {
+    if (splitMode.value === 'moments') return momentsStore.clips
+    return splitMode.value === 'manual'
       ? manualClips.value
-      : splitClips(total.value, lengthSeconds.value, clipCount.value, startFrom.value),
-  )
+      : splitClips(total.value, lengthSeconds.value, clipCount.value, startFrom.value)
+  })
   const lastShort = computed(
     () => splitMode.value === 'auto' && lastClipIsShort(clips.value, lengthSeconds.value),
   )
@@ -117,7 +120,7 @@ export const useClipSettingsStore = defineStore('clipSettings', () => {
     () =>
       source.value?.isClippable === true &&
       clips.value.length > 0 &&
-      (splitMode.value === 'auto' || manualErrors.value.every((error) => error === null)),
+      (splitMode.value !== 'manual' || manualErrors.value.every((error) => error === null)),
   )
   /** Where the first clip begins: the moment the output preview shows. */
   const firstClipStart = computed(() => clips.value[0]?.start ?? 0)
@@ -151,10 +154,16 @@ export const useClipSettingsStore = defineStore('clipSettings', () => {
     }
   }
 
-  /** Saves right away; a refusal is shown as `saveError` instead of being swallowed. */
+  /**
+   * Saves right away; a refusal is shown as `saveError` instead of being swallowed. "Find
+   * moments" is saved even before anything is picked, so the mode is remembered during a search;
+   * the backend takes the picked moments from its own list.
+   */
   async function saveNow(): Promise<void> {
+    if (splitMode.value === 'moments') await momentsStore.settled()
     const current = source.value
-    if (!current || !loaded.value || !isValid.value) return
+    const savable = isValid.value || splitMode.value === 'moments'
+    if (!current || !loaded.value || !savable) return
     try {
       await saveClipSettings(snapshot(current.id))
       saveError.value = null
@@ -236,7 +245,23 @@ export const useClipSettingsStore = defineStore('clipSettings', () => {
     { immediate: true },
   )
 
-  /** Chooses auto split or manual. */
+  // The moments are asked for only when they are the chosen way.
+  watch(
+    () => [splitMode.value, source.value?.id ?? null] as const,
+    ([mode]) => {
+      if (mode === 'moments') void momentsStore.ensureLoaded()
+    },
+  )
+
+  // The backend takes the clips from the picked moments, so a new pick is saved again.
+  watch(
+    () => momentsStore.revision,
+    () => {
+      if (splitMode.value === 'moments' && loaded.value) scheduleSave()
+    },
+  )
+
+  /** Chooses auto split, manual or found moments. */
   function setSplitMode(mode: SplitMode): void {
     splitMode.value = mode
     if (mode === 'manual' && manualClips.value.length === 0) addManualClip()

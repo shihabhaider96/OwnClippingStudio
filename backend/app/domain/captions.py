@@ -83,7 +83,7 @@ def video_key(source: Source) -> str:
 
 def fingerprint_of(video: str, ranges: Sequence[ClipRange]) -> str:
     """A text that changes whenever the video, the number of clips or any clip time changes."""
-    return video + "#" + "|".join(f"{clip.start * _MS}-{clip.end * _MS}" for clip in ranges)
+    return video + "#" + "|".join(f"{clip.start_ms}-{clip.end_ms}" for clip in ranges)
 
 
 def is_outdated(captions: Captions | None, video: str, ranges: Sequence[ClipRange]) -> bool:

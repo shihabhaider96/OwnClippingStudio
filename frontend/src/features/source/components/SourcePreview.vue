@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppCard from '@/core/design-system/components/AppCard.vue'
 import EmptyState from '@/core/design-system/components/EmptyState.vue'
@@ -9,8 +9,11 @@ import { localFileUrl, type SourceInfo } from '@/core/api/sourceClient'
 const props = defineProps<{
   /** The chosen video, or `null` before one is chosen. */
   source: SourceInfo | null
-  /** Asks the player to jump to a moment; a new `token` repeats a jump to the same second. */
-  seek?: { seconds: number; token: number } | null
+  /**
+   * Asks the player to jump to a moment; a new `token` repeats a jump to the same second. With
+   * `endSeconds` it also plays from there and pauses at that second.
+   */
+  seek?: { seconds: number; token: number; endSeconds?: number } | null
 }>()
 
 const { t } = useI18n()
@@ -28,19 +31,50 @@ const embedUrl = computed(() =>
 const frame = ref<HTMLIFrameElement | null>(null)
 const video = ref<HTMLVideoElement | null>(null)
 
-// `enablejsapi=1` lets the page tell the official player to seek with a message; a local file is
-// seeked directly. Nothing is downloaded either way.
+/** Pauses the player at the end of the moment being played. */
+let stopTimer: ReturnType<typeof setTimeout> | undefined
+/** The second at which a local file is paused, or `null`. */
+let pauseAt: number | null = null
+
+/** Sends a command to the embedded YouTube player. */
+function tell(func: string, args: unknown[] = []): void {
+  frame.value?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*')
+}
+
+/** Pauses a local file once it reaches the end of the moment. */
+function onTimeUpdate(): void {
+  const player = video.value
+  if (!player || pauseAt === null || player.currentTime < pauseAt) return
+  pauseAt = null
+  player.pause()
+}
+
+// `enablejsapi=1` lets the page tell the official player what to do with a message; a local file
+// is steered directly. Nothing is downloaded either way.
 watch(
   () => props.seek,
   (request) => {
+    clearTimeout(stopTimer)
+    pauseAt = null
     if (!request) return
-    if (video.value) video.value.currentTime = request.seconds
-    frame.value?.contentWindow?.postMessage(
-      JSON.stringify({ event: 'command', func: 'seekTo', args: [request.seconds, true] }),
-      '*',
-    )
+    const end = request.endSeconds
+    if (video.value) {
+      video.value.currentTime = request.seconds
+      if (end !== undefined) {
+        pauseAt = end
+        // The browser may refuse to start by itself; the person can press play.
+        void video.value.play()?.catch(() => undefined)
+      }
+    }
+    tell('seekTo', [request.seconds, true])
+    if (end !== undefined && frame.value) {
+      tell('playVideo')
+      stopTimer = setTimeout(() => tell('pauseVideo'), (end - request.seconds) * 1000)
+    }
   },
 )
+
+onUnmounted(() => clearTimeout(stopTimer))
 </script>
 
 <template>
@@ -57,7 +91,7 @@ watch(
         class="source-preview__media"
         :src="embedUrl"
         :title="t('source.preview.embedTitle', { title: source.title })"
-        allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+        allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
         allowfullscreen
         referrerpolicy="strict-origin-when-cross-origin"
       />
@@ -69,6 +103,7 @@ watch(
         preload="metadata"
         :src="localFileUrl(source.id)"
         :aria-label="source.title"
+        @timeupdate="onTimeUpdate"
       />
       <VideoThumbnail
         v-else

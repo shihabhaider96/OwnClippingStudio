@@ -46,6 +46,10 @@ class ClipStyle:
     intro_text: str = ""
     outro_text: str = ""
     captions: CaptionSettings = field(default_factory=CaptionSettings)
+    # Only for clips made from found moments: "Hook text" shows each moment's own hook line,
+    ai_hook: bool = True
+    # and the moment's most striking line is played first.
+    cold_open: bool = False
 
     @property
     def is_none(self) -> bool:
@@ -56,10 +60,14 @@ class ClipStyle:
             and not self.captions.is_on
         )
 
+    def uses_moment_hooks(self) -> bool:
+        """True when each clip made from a moment shows that moment's hook line."""
+        return self.ai_hook and self.intro is IntroTemplate.HOOK_TEXT
+
     def has_template(self, part: PreviewPart) -> bool:
         """True when that part has something chosen, so there is something to preview."""
         if part is PreviewPart.INTRO:
-            return self.intro is not IntroTemplate.NONE
+            return self.intro is not IntroTemplate.NONE or self.cold_open
         if part is PreviewPart.OUTRO:
             return self.outro is not OutroTemplate.NONE
         return self.captions.is_on

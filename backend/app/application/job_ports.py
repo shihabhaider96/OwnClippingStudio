@@ -14,7 +14,7 @@ from app.domain.clip_style import ClipStyle
 from app.domain.crop_path import CropPath, SubjectSample
 from app.domain.job import ClipJob, Job, JobStatus, JobStep, ProgressEvent
 from app.domain.part_numbering import PartNumbering
-from app.domain.storage import CACHE_NAME, MODELS_NAME, TEMP_NAME, THUMBNAILS_NAME
+from app.domain.storage import CACHE_NAME, MODELS_NAME, MOMENTS_NAME, TEMP_NAME, THUMBNAILS_NAME
 
 # Called with how far a step is, 0..1, or `None` when it cannot tell.
 ProgressCallback = Callable[[float | None], None]
@@ -98,6 +98,15 @@ class StepFailedError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class ColdOpen:
+    """A few seconds of a media file that are played before the clip."""
+
+    path: Path
+    start_offset: float
+    length: float
+
+
+@dataclass(frozen=True, slots=True)
 class RenderRequest:
     """Everything FFmpeg needs to cut and frame one clip."""
 
@@ -121,6 +130,8 @@ class RenderRequest:
     draft: bool = False
     # The caption lines of this clip (times from its start); drawn when the style has captions on.
     captions: tuple[CaptionLine, ...] = ()
+    # Played before the clip itself; `length` and `captions` already include it.
+    cold_open: ColdOpen | None = None
 
 
 class JobRepository(Protocol):
@@ -276,6 +287,11 @@ class JobFolders:
     def models(self) -> Path:
         """Downloaded model files."""
         return self.work / MODELS_NAME
+
+    @property
+    def moments(self) -> Path:
+        """The sound of videos while they are searched for moments."""
+        return self.work / MOMENTS_NAME
 
     @property
     def thumbnails(self) -> Path:

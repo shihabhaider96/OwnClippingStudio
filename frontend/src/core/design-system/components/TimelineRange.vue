@@ -20,8 +20,13 @@ const props = withDefaults(
     step?: number
     /** Disables both handles. */
     disabled?: boolean
+    /**
+     * Texts for the two ends and the length when the values are not seconds (for example places
+     * between sentences). Defaults to times.
+     */
+    describe?: (start: number, end: number) => { start: string; end: string; length: string }
   }>(),
-  { minLength: 1, step: 1, disabled: false },
+  { minLength: 1, step: 1, disabled: false, describe: undefined },
 )
 
 const emit = defineEmits<{
@@ -42,6 +47,15 @@ const selectionStyle = computed(() => ({
   insetInlineStart: `${percentOf(props.start)}%`,
   inlineSize: `${percentOf(props.end) - percentOf(props.start)}%`,
 }))
+
+const texts = computed(
+  () =>
+    props.describe?.(props.start, props.end) ?? {
+      start: formatTime(props.start),
+      end: formatTime(props.end),
+      length: formatTime(props.end - props.start),
+    },
+)
 
 /** When both handles sit in the right half, the start handle goes on top so it stays reachable. */
 const startRaised = computed(() => percentOf(props.start) > 50)
@@ -70,11 +84,9 @@ function onInput(handle: 'start' | 'end', event: Event): void {
 <template>
   <div class="timeline-range" role="group" :aria-label="label">
     <p class="timeline-range__times">
-      <span>{{ formatTime(start) }}</span>
-      <span class="timeline-range__length">{{
-        t('timeline.length', { time: formatTime(end - start) })
-      }}</span>
-      <span>{{ formatTime(end) }}</span>
+      <span>{{ texts.start }}</span>
+      <span class="timeline-range__length">{{ t('timeline.length', { time: texts.length }) }}</span>
+      <span>{{ texts.end }}</span>
     </p>
     <div class="timeline-range__slider">
       <div class="timeline-range__track">
@@ -90,7 +102,7 @@ function onInput(handle: 'start' | 'end', event: Event): void {
         :value="start"
         :disabled="disabled"
         :aria-label="t('timeline.start')"
-        :aria-valuetext="formatTime(start)"
+        :aria-valuetext="texts.start"
         @input="onInput('start', $event)"
       />
       <input
@@ -102,7 +114,7 @@ function onInput(handle: 'start' | 'end', event: Event): void {
         :value="end"
         :disabled="disabled"
         :aria-label="t('timeline.end')"
-        :aria-valuetext="formatTime(end)"
+        :aria-valuetext="texts.end"
         @input="onInput('end', $event)"
       />
     </div>

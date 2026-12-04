@@ -136,6 +136,11 @@ class WhisperModelStore:
         """True when every file is there (files only get their name once they are complete)."""
         return all(self._complete(quality, file) for file in self._models[quality].files)
 
+    def missing_bytes(self, quality: CaptionQuality) -> int:
+        """How much still has to be downloaded for this quality (0 when it is ready)."""
+        files = self._models[quality].files
+        return sum(file.size for file in files if not self._complete(quality, file))
+
     def ensure(
         self, quality: CaptionQuality, on_progress: ProgressCallback, cancel: CancelToken
     ) -> Path:

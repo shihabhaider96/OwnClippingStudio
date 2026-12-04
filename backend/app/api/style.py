@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from app.api.clip_settings import SettingsRepoDep
+from app.api.clip_settings import MomentRepoDep, SettingsRepoDep
 from app.api.jobs import CaptionRepoDep, RuntimeDep, StyleRepoDep
 from app.api.schemas import (
     CurrentStyleResponse,
@@ -73,9 +73,10 @@ def start_preview(
     clip_settings: SettingsRepoDep,
     previews: PreviewsDep,
     captions: CaptionRepoDep,
+    moments: MomentRepoDep,
 ) -> PreviewResponse:
     """Render a preview in the background; an earlier preview still being made is cancelled."""
-    state = StartStylePreview(sources, clip_settings, previews, captions).execute(
+    state = StartStylePreview(sources, clip_settings, previews, captions, moments).execute(
         body.style.to_domain(), body.part, body.sample_text
     )
     return PreviewResponse.from_domain(state)

@@ -58,10 +58,12 @@ class FfmpegClipRenderer:
             Cancelled: when the job was cancelled.
         """
         # FFmpeg runs inside its own folder, so the files are named with their full paths.
+        cold = request.cold_open
         request = replace(
             request,
             input_path=request.input_path.resolve(),
             output_path=request.output_path.resolve(),
+            cold_open=None if cold is None else replace(cold, path=cold.path.resolve()),
         )
         work = self._scratch_dir() / f"{request.output_path.name}.work"
         work.mkdir(parents=True, exist_ok=True)
@@ -90,7 +92,7 @@ class FfmpegClipRenderer:
         on_gpu: bool,
     ) -> None:
         """Build the command for one encoder and run it."""
-        if request.style.is_none:
+        if request.style.is_none and request.cold_open is None:
             command, length = self._plain(request, work, on_gpu), request.length
         else:
             command, length = self._styled(request, work, on_gpu)

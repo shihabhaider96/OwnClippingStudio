@@ -41,6 +41,10 @@ class GpuPart:
         return self.reason is None
 
 
+# Free card memory the local language model needs to run on the card (it uses about 2.9 GB).
+LANGUAGE_MODEL_FREE_BYTES = 3_000 * 1024 * 1024
+
+
 # Best first. float16 is left out on purpose: it is slow on older cards such as Pascal.
 _COMPUTE_TYPES = ("int8_float32", "int8")
 

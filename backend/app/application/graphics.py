@@ -13,7 +13,7 @@ import threading
 from dataclasses import dataclass
 
 from app.application.storage_ports import GraphicsProbe, StorageSettings
-from app.domain.graphics import GpuInfo, GpuPart, GpuReason
+from app.domain.graphics import LANGUAGE_MODEL_FREE_BYTES, GpuInfo, GpuPart, GpuReason
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,13 @@ class GraphicsService:
         self.wait()
         with self._lock:
             return self._export.available
+
+    def language_model_on_gpu(self) -> bool:
+        """True when the card is wanted and has room for the language model right now."""
+        if not self._settings.use_gpu():
+            return False
+        card = self._probe.read_gpu()
+        return card is not None and card.free_bytes >= LANGUAGE_MODEL_FREE_BYTES
 
     def speech_compute_type(self) -> str | None:
         """The number format for speech to text on the card, or `None` for the processor."""

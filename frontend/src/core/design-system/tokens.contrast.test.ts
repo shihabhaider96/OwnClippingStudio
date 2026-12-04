@@ -45,6 +45,13 @@ const TEXT_PAIRS: [string, string[]][] = [
   ['color-warning', ['color-bg', 'color-surface']],
   ['color-danger', ['color-bg', 'color-surface', 'color-primary-soft']],
   ['color-info', ['color-bg', 'color-surface']],
+  ['color-category-funny', ['color-surface', 'color-surface-muted']],
+  ['color-category-angry', ['color-surface', 'color-surface-muted']],
+  ['color-category-emotional', ['color-surface', 'color-surface-muted']],
+  ['color-category-story', ['color-surface', 'color-surface-muted']],
+  ['color-category-opinion', ['color-surface', 'color-surface-muted']],
+  ['color-category-tip', ['color-surface', 'color-surface-muted']],
+  ['color-category-surprising', ['color-surface', 'color-surface-muted']],
 ]
 
 /** Non-text parts (borders of inputs, icons, focus ring, progress bars) need 3:1. */

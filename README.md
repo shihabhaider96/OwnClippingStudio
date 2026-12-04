@@ -45,7 +45,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1
 1. **Source.** Paste a link (YouTube or another site that yt-dlp supports) or choose a video file on
    this PC. Only the title, length and picture are read; nothing is downloaded yet. A file is used where
    it is and never copied.
-2. **Clips.** Auto Split (a clip length and a number of clips) or Manual (your own start and end times).
+2. **Clips.** Auto Split (a clip length and a number of clips), Manual (your own start and end times)
+   or Find moments (the app picks the parts that work as clips on their own, see below).
    Pick the picture: Original, Fit with blur, Follow the person or Center crop. A vertical video keeps
    its own picture.
 3. **Style** (optional). An intro and an outro, and captions: written by the app (speech to text on
@@ -56,12 +57,42 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 Finished clips are saved in the clips folder (see "Folders").
 
+### Find moments
+
+The app listens to the whole video, writes down every word, and picks the parts that make sense from
+start to end and are worth watching (funny, angry, emotional, a story, a strong opinion, a useful tip,
+a surprising fact). Everything runs on this PC.
+
+1. Choose **Find moments** on the Clips step. Set the spoken language if "Auto detect" gets it wrong;
+   for Urdu and Hindi use "Better".
+2. Press **Find moments**. The screen says about how long it takes. The first time it asks before it
+   downloads the models (about 2.6 GB, plus the speech model) into the work folder; each file is checked
+   against a known size and SHA-256.
+3. You can leave the screen, press **Stop**, or close the app: finished work is saved, and a search that
+   was running continues at the next start.
+4. Pick the moments (the best ones are ticked), click one to play it, or **Adjust** its start and end
+   from sentence to sentence. "Next: Add a style" uses the ticked ones as clips.
+5. On the Style step, **AI hook text** puts the line written for each moment into the "Hook text" intro
+   (you can change it), and **Cold open** plays the most striking 2 to 3 seconds first. Captions come from
+   the saved transcript, so the video is not transcribed again.
+
+| Used for | What | Download | License |
+|---|---|---|---|
+| Speech to text | faster-whisper `base` / `small` | 150 / 490 MB | MIT |
+| Reading the transcript | llama.cpp (official `ggml-org` release, Vulkan) | 37 MB | MIT |
+| | Qwen3.5-4B, 4-bit (`Q4_K_S`) | 2.4 GB | Apache 2.0 |
+| Laughter, shouting, applause | YAMNet (through MediaPipe) | 4 MB | Apache 2.0 |
+
+The language model needs about 3 GB of card memory, which leaves only about 0.5 GB on a 4 GB card:
+**close Chrome tabs, Discord and games for best speed.** When the card is busy or missing the processor
+does the work, several times more slowly. The model listens only on `127.0.0.1` while a search runs.
+
 ### Folders
 
 | Folder | Default | Without drive F | Holds |
 |---|---|---|---|
 | Clips folder | `F:\OwnClipping\Clips` | `Videos\OwnClipping` | finished clips |
-| Work folder | `F:\OwnClipping\Data` | `data\` in this project | speech models, kept downloads, temporary files, thumbnails |
+| Work folder | `F:\OwnClipping\Data` | `data\` in this project | models, kept downloads, temporary files, thumbnails |
 
 Both can be changed in **Settings**. The database (`jobs.db`) stays in `data\`. Changing the work
 folder moves the models and kept downloads along, with a progress bar, and is refused while something
@@ -108,6 +139,8 @@ You can close the app during a job: it continues the next time you start it.
 
 - One heavy job at a time (making clips, writing captions, rendering a preview or moving the work
   folder). The others wait, so two things never share the graphics card's memory.
+- Find moments offers at most 20 moments, hides those scoring under 55 and ticks those from 70 up (at
+  most 10). Found moments are about 15 to 90 seconds; adjusted ones 3 seconds to 3 minutes.
 - At most 100 clips per job. A video must be at least 1 second long.
 - A live stream can be clipped after it has ended.
 - No sign-in: private, members-only and age-restricted videos cannot be read, and the app never asks
@@ -181,6 +214,9 @@ $env:OWNCLIPPING_PORT = '8010'
 
 - Export on the graphics card does not work on this PC yet: FFmpeg 9.1 is too new for driver 582.67.
 - Previews and "Follow the person" face finding always run on the processor.
+- The moments are a suggestion from a small model: scores, categories, titles and hook lines can be
+  wrong, especially for Urdu and Hindi, where speech to text also makes more mistakes. Check them.
+- Find moments needs a video with speech.
 - Urdu is drawn in a Naskh style, not Nastaliq.
 - In intro and outro titles, a line that starts with an English word is laid out left to right, even if
   the rest is Urdu; start it with an Urdu word.
@@ -237,5 +273,8 @@ frontend/   Vue 3 + TypeScript + Vite (design system, features, API client)
 backend/    FastAPI (domain / application / infrastructure / api)
 scripts/    start.ps1, check-tools.ps1
 ```
+
+To remove the Find moments models, close the app and delete the folder `modelsind-moments` in the
+work folder; the next search asks before downloading them again.
 
 See `CLAUDE.md` for the architecture and rules, and `REFERENCE_EXPLANATION.md` for the task reports.

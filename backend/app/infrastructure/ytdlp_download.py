@@ -119,6 +119,15 @@ class YtDlpProcessDownloader:
         """Download only the sound of seconds `section`."""
         return self._run(url, target_stem, section, on_progress, cancel, audio_only=True)
 
+    def download_audio(
+        self, url: str, target_stem: Path, on_progress: ProgressCallback, cancel: CancelToken
+    ) -> Path:
+        """Download only the sound of the whole video; a stopped download is continued."""
+        finished = find_downloaded(target_stem) if target_stem.parent.is_dir() else None
+        if finished is not None:
+            return finished
+        return self._run(url, target_stem, None, on_progress, cancel, audio_only=True)
+
     def download_full(
         self, url: str, target_stem: Path, on_progress: ProgressCallback, cancel: CancelToken
     ) -> Path:

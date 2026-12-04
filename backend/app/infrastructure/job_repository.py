@@ -29,6 +29,13 @@ def _step(value: str | None) -> JobStep | None:
     return JobStep(value) if value else None
 
 
+def _cold_open(start_ms: int | None, end_ms: int | None) -> ClipRange | None:
+    """The stored cold open of a clip, if it has one."""
+    if start_ms is None or end_ms is None:
+        return None
+    return ClipRange(start_ms / _MS, end_ms / _MS)
+
+
 class SqliteJobRepository:
     """Keeps jobs in the `jobs` and `clips` tables.
 
@@ -64,7 +71,8 @@ class SqliteJobRepository:
                 )
                 connection.executemany(
                     "INSERT INTO clips (id, job_id, position, status, progress, start_ms, end_ms,"
-                    " output_path, error, step, captions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " output_path, error, step, captions, hook_text, cold_open_start_ms,"
+                    " cold_open_end_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     [
                         (
                             clip.id,
@@ -72,12 +80,15 @@ class SqliteJobRepository:
                             clip.position,
                             clip.status.value,
                             clip.progress,
-                            clip.clip.start * _MS,
-                            clip.clip.end * _MS,
+                            clip.clip.start_ms,
+                            clip.clip.end_ms,
                             clip.output_path,
                             clip.error,
                             None,
                             json.dumps(lines_to_data(clip.captions), ensure_ascii=False),
+                            clip.hook_text,
+                            clip.cold_open.start_ms if clip.cold_open else None,
+                            clip.cold_open.end_ms if clip.cold_open else None,
                         )
                         for clip in job.clips
                     ],
@@ -186,13 +197,15 @@ class SqliteJobRepository:
                 id=clip["id"],
                 job_id=clip["job_id"],
                 position=clip["position"],
-                clip=ClipRange(clip["start_ms"] // _MS, clip["end_ms"] // _MS),
+                clip=ClipRange(clip["start_ms"] / _MS, clip["end_ms"] / _MS),
                 status=ClipStatus(clip["status"]),
                 step=_step(clip["step"]),
                 progress=clip["progress"],
                 output_path=clip["output_path"],
                 error=clip["error"],
                 captions=lines_from_data(json.loads(clip["captions"] or "[]")),
+                hook_text=clip["hook_text"],
+                cold_open=_cold_open(clip["cold_open_start_ms"], clip["cold_open_end_ms"]),
             )
             for clip in clip_rows
         ]

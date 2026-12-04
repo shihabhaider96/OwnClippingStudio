@@ -9,13 +9,15 @@ carries the lines the person saw in the caption editor.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
+from app.application.cold_open_request import with_cold_open
 from app.application.job_ports import (
     CancelToken,
     ClipRenderer,
+    ColdOpen,
     JobFolders,
     MediaDownloader,
     ProgressCallback,
@@ -192,6 +194,9 @@ class RenderClip:
         )
         part = final.with_name(final.name + ".part")
         context.temp_files.append(part)
+        style = context.job.style
+        if context.clip.hook_text:
+            style = replace(style, intro_text=context.clip.hook_text)
         request = RenderRequest(
             input_path=context.input_path,
             output_path=part,
@@ -202,13 +207,21 @@ class RenderClip:
             source_height=context.size[1],
             crop_path=context.crop_path,
             position_offset=position_to_offset(settings.crop_position),
-            style=context.job.style,
+            style=style,
             # Positions never change, so a retried clip keeps its part number.
             numbering=PartNumbering.of(context.clip.position, len(context.job.clips)),
             has_audio=context.has_audio,
             frame_rate=context.frame_rate,
-            captions=context.clip.captions if context.job.style.captions.is_on else (),
+            captions=context.clip.captions if style.captions.is_on else (),
         )
+        opening = context.clip.cold_open
+        if opening is not None:
+            offset = opening.start - context.clip.clip.start
+            request = with_cold_open(
+                request,
+                ColdOpen(context.input_path, context.start_offset + offset, opening.length),
+                round(offset * 1000),
+            )
         self._renderer.render(request, progress, cancel)
         os.replace(part, final)
         context.output_path = final

@@ -28,6 +28,9 @@ class SpeechModel(Protocol):
     def is_ready(self, quality: CaptionQuality) -> bool:
         """True when nothing has to be downloaded for this quality."""
 
+    def missing_bytes(self, quality: CaptionQuality) -> int:
+        """How much still has to be downloaded for this quality (0 when it is ready)."""
+
     def ensure(
         self, quality: CaptionQuality, on_progress: ProgressCallback, cancel: CancelToken
     ) -> Path:

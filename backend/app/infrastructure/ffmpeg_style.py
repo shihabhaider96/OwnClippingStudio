@@ -233,7 +233,8 @@ def _clip_chains(
     outro_window = timeline.outro_window_ms / 1000
     # The size is spelled out, because the cards must be exactly as big as the clip.
     framing = build_video_filter(replace(request, output_size=size))
-    picture = [f"[0:v:0]{framing}", f"fps={rate:g}", "setsar=1", "format=yuv420p"]
+    source = "[srcv]" if request.cold_open is not None else "[0:v:0]"
+    picture = [f"{source}{framing}", f"fps={rate:g}", "setsar=1", "format=yuv420p"]
     if style.intro is IntroTemplate.ZOOM_PUNCH_IN:
         picture.append(zoom_filter(intro_window, rate))
     # Captions come after the zoom (they must not grow with it) and fade with the picture.
@@ -256,6 +257,29 @@ def _clip_chains(
         _hook_layer(plan, intro_window, rate, texts),
         ",".join([overlay, *fades]) + f"[{label}]",
     ]
+
+
+def _join_cold_open(request: RenderRequest) -> str:
+    """The cold open (input 0) and the clip (input 1) as one source, `[srcv]` and `[srca]`.
+
+    Both are cut to the same frame rate and sound format first, so they join without a gap.
+    """
+    rate = frame_rate(request)
+    chains: list[str] = []
+    pads = ""
+    for number in (0, 1):
+        chains.append(f"[{number}:v:0]fps={rate:g},setpts=PTS-STARTPTS[in{number}v]")
+        pads += f"[in{number}v]"
+        if request.has_audio:
+            chains.append(
+                f"[{number}:a:0]aformat=sample_rates={AUDIO_RATE}:channel_layouts=stereo,"
+                f"asetpts=PTS-STARTPTS[in{number}a]"
+            )
+            pads += f"[in{number}a]"
+    sound = 1 if request.has_audio else 0
+    outputs = "[srcv][srca]" if sound else "[srcv]"
+    chains.append(f"{pads}concat=n=2:v=1:a={sound}{outputs}")
+    return ";".join(chains)
 
 
 def _captions(
@@ -281,7 +305,9 @@ def build_styled_graph(request: RenderRequest, metrics: FontMetrics) -> StyledGr
     intro_lines, outro_lines = _card_lines(request, size, metrics)
     has_cards = intro_lines is not None or outro_lines is not None
     captions = _captions(request, timeline, metrics)
-    chains = _clip_chains(
+    opening = request.cold_open is not None
+    chains = [_join_cold_open(request)] if opening else []
+    chains += _clip_chains(
         request,
         timeline,
         "mainv" if has_cards else "outv",
@@ -289,11 +315,12 @@ def build_styled_graph(request: RenderRequest, metrics: FontMetrics) -> StyledGr
         texts,
         captions is not None,
     )
-    audio_label = None
+    audio_label = "[srca]" if opening and request.has_audio else None
     if has_cards:
         if request.has_audio:
+            sound = "[srca]" if opening else "[0:a:0]"
             chains.append(
-                f"[0:a:0]aformat=sample_rates={AUDIO_RATE}:channel_layouts=stereo,"
+                f"{sound}aformat=sample_rates={AUDIO_RATE}:channel_layouts=stereo,"
                 f"atrim=duration={request.length:.3f}[maina]"
             )
         else:

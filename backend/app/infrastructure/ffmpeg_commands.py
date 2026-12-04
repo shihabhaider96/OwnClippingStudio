@@ -159,11 +159,23 @@ def build_styled_command(
 
     The clip is cut on the input side (`-t` before `-i`), because the cards make the output
     longer than the clip. `audio_label` names the graph's sound; `None` keeps the clip's own.
+    A cold open is a first input of its own; the clip then is the second.
     """
+    opening: list[str] = []
+    length = request.length
+    if request.cold_open is not None:
+        cold = request.cold_open
+        length -= cold.length
+        opening = [
+            *_input_threads(),
+            *["-ss", f"{cold.start_offset:.3f}", "-t", f"{cold.length:.3f}"],
+            *["-i", str(cold.path)],
+        ]
     return [
         *_command_start(),
+        *opening,
         *_input_threads(),
-        *["-ss", f"{request.start_offset:.3f}", "-t", f"{request.length:.3f}"],
+        *["-ss", f"{request.start_offset:.3f}", "-t", f"{length:.3f}"],
         *["-i", str(request.input_path)],
         *["-/filter_complex" if graph_is_file else "-filter_complex", graph_arg],
         *["-map", "[outv]", "-map", audio_label or "0:a:0?"],

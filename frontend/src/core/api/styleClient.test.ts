@@ -9,6 +9,8 @@ const style: StyleData = {
   introText: 'Hi',
   outroText: '',
   captions: { ...DEFAULT_CAPTION_SETTINGS, template: 'boxed', saveSubtitleFile: true },
+  aiHook: true,
+  coldOpen: false,
 }
 
 const dto = {
@@ -27,6 +29,8 @@ const dto = {
     quality: 'fast',
     save_subtitle_file: true,
   },
+  ai_hook: true,
+  cold_open: false,
 }
 
 /** Answers every request with `body`. */

@@ -156,10 +156,10 @@ class ErrorResponse(BaseModel):
 
 
 class ClipRangeModel(BaseModel):
-    """One clip range in whole seconds."""
+    """One clip range in seconds: whole for auto and manual clips, finer for moments."""
 
-    start: int
-    end: int
+    start: int | float
+    end: int | float
 
 
 class ClipSettingsModel(BaseModel):
@@ -171,6 +171,8 @@ class ClipSettingsModel(BaseModel):
     clip_count: int
     start_from: int
     manual_clips: list[ClipRangeModel]
+    # Read only: filled in from the picked moments when the settings are saved.
+    moment_clips: list[ClipRangeModel] = []
     output_mode: OutputMode
     crop_position: int
 
@@ -197,6 +199,7 @@ class ClipSettingsModel(BaseModel):
             clip_count=settings.clip_count,
             start_from=settings.start_from,
             manual_clips=[ClipRangeModel(start=c.start, end=c.end) for c in settings.manual_clips],
+            moment_clips=[ClipRangeModel(start=c.start, end=c.end) for c in settings.moment_clips],
             output_mode=settings.output_mode,
             crop_position=settings.crop_position,
         )
@@ -257,11 +260,19 @@ class StyleModel(BaseModel):
     intro_text: str
     outro_text: str
     captions: CaptionSettingsModel = Field(default_factory=CaptionSettingsModel)
+    ai_hook: bool = True
+    cold_open: bool = False
 
     def to_domain(self) -> ClipStyle:
         """Convert into the domain object (validation happens in the use case)."""
         return ClipStyle(
-            self.intro, self.outro, self.intro_text, self.outro_text, self.captions.to_domain()
+            self.intro,
+            self.outro,
+            self.intro_text,
+            self.outro_text,
+            self.captions.to_domain(),
+            self.ai_hook,
+            self.cold_open,
         )
 
     @classmethod
@@ -274,6 +285,8 @@ class StyleModel(BaseModel):
             intro_text=style.intro_text,
             outro_text=style.outro_text,
             captions=CaptionSettingsModel.from_domain(style.captions),
+            ai_hook=style.ai_hook,
+            cold_open=style.cold_open,
         )
 
 
@@ -309,8 +322,8 @@ class ClipJobResponse(BaseModel):
     """One clip of a job."""
 
     position: int
-    start: int
-    end: int
+    start: int | float
+    end: int | float
     status: str
     step: str | None
     progress: float

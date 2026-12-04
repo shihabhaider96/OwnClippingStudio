@@ -18,11 +18,13 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
+from app.application.cold_open_request import with_cold_open
 from app.application.heavy_work import HeavySlot
 from app.application.job_ports import (
     Cancelled,
     CancelToken,
     ClipRenderer,
+    ColdOpen,
     JobFolders,
     MediaDownloader,
     RenderRequest,
@@ -30,9 +32,11 @@ from app.application.job_ports import (
 )
 from app.application.job_runner import find_cached
 from app.application.source_ports import MediaProbe
+from app.domain.caption_preview import shift_lines
 from app.domain.captions import CaptionLine
 from app.domain.clip_settings import ClipRange, ClipSettings, whole_seconds
 from app.domain.clip_style import ClipStyle, PreviewPart, StyleError, StyleErrorCode
+from app.domain.cold_open import lines_with_cold_open
 from app.domain.download_plan import cache_key, padded_range
 from app.domain.part_numbering import PartNumbering
 from app.domain.source import Source, SourceError, SourceKind
@@ -84,6 +88,9 @@ class PreviewRequest:
     # The caption lines of the first clip, and the words shown while it has none.
     lines: tuple[CaptionLine, ...] = ()
     sample_text: str = ""
+    # For a first clip made from a moment: its hook line and the part played first.
+    hook_text: str = ""
+    cold_open: ClipRange | None = None
 
 
 class StylePreviewService:
@@ -256,11 +263,39 @@ class StylePreviewService:
             draft=True,
             captions=lines if request.style.captions.is_on else (),
         )
+        if request.hook_text:
+            render = replace(render, style=replace(render.style, intro_text=request.hook_text))
+        if request.cold_open is not None and request.part is PreviewPart.INTRO:
+            render = self._with_opening(preview_id, request, request.cold_open, render, token)
         try:
             self._renderer.render(render, lambda _: None, token)
             os.replace(part, final)
         finally:
             part.unlink(missing_ok=True)
+
+    def _with_opening(
+        self,
+        preview_id: str,
+        request: PreviewRequest,
+        opening: ClipRange,
+        render: RenderRequest,
+        token: CancelToken,
+    ) -> RenderRequest:
+        """The intro preview of a clip with a cold open; the opening is fetched on its own."""
+        media, offset = self._media(preview_id, request.source, opening, token)
+        at = opening.start_ms - request.clips[0].start_ms
+        length_ms = opening.length_ms
+        combined = with_cold_open(render, ColdOpen(media, offset, opening.length), 0)
+        if request.style.captions.is_on:
+            # The opening's words lie elsewhere in the clip than the seconds this preview shows.
+            first = [
+                line
+                for line in lines_with_cold_open(request.lines, at, length_ms)
+                if line.start_ms < length_ms
+            ]
+            later = shift_lines(render.captions, -length_ms, round(combined.length * 1000))
+            combined = replace(combined, captions=(*first, *later))
+        return combined
 
     def _media(
         self, preview_id: str, source: Source, window: ClipRange, token: CancelToken

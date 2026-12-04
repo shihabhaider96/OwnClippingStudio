@@ -1,13 +1,13 @@
 /** Typed calls of the Clip Settings step. The preview grabs ONE frame; nothing is downloaded. */
 import { requestJson } from './client'
 
-/** How the clip ranges are chosen. */
-export type SplitMode = 'auto' | 'manual'
+/** How the clip ranges are chosen; `moments` uses the moments picked under "Find moments". */
+export type SplitMode = 'auto' | 'manual' | 'moments'
 
 /** How each clip is framed. */
 export type OutputMode = 'original' | 'fit_blur' | 'follow_person' | 'center_crop'
 
-/** One clip in whole seconds. */
+/** One clip in seconds (whole ones, except for found moments). */
 export interface ClipRangeData {
   start: number
   end: number

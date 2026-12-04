@@ -11,6 +11,8 @@ import SegmentedSelector from '@/core/design-system/components/SegmentedSelector
 import SwitchField from '@/core/design-system/components/SwitchField.vue'
 import { formatTime } from '@/core/utils/time'
 import StepScreen from '@/features/shell/StepScreen.vue'
+import MomentsSetup from '@/features/moments/MomentsSetup.vue'
+import { useMomentsStore } from '@/features/moments/momentsStore'
 import SourcePreview from '@/features/source/components/SourcePreview.vue'
 import { useSourceStore } from '@/features/source/sourceStore'
 import AutoSplitPanel from './components/AutoSplitPanel.vue'
@@ -29,6 +31,7 @@ const { t } = useI18n()
 const sourceStore = useSourceStore()
 const store = useClipSettingsStore()
 const appSettings = useAppSettingsStore()
+const moments = useMomentsStore()
 
 onMounted(() => void appSettings.load())
 
@@ -41,15 +44,16 @@ async function saveAndContinue(): Promise<boolean> {
 const modeOptions = computed(() => [
   { value: 'auto' as SplitMode, label: t('clipSettings.mode.auto') },
   { value: 'manual' as SplitMode, label: t('clipSettings.mode.manual') },
+  { value: 'moments' as SplitMode, label: t('clipSettings.mode.moments') },
 ])
-const modeHint = computed(() =>
-  store.splitMode === 'auto' ? t('clipSettings.mode.autoHint') : t('clipSettings.mode.manualHint'),
-)
+const modeHint = computed(() => t(`clipSettings.mode.${store.splitMode}Hint`))
+/** The player jumps for the mode in use: manual clips seek, moments are also played. */
+const seek = computed(() => (store.splitMode === 'moments' ? moments.playing : store.seek))
 
 /** Address of the preview picture, or `null` when there is nothing valid to show. */
 const frameAddress = computed(() =>
   store.isValid && store.loaded
-    ? previewFrameUrl(store.firstClipStart, store.outputMode, store.cropPosition)
+    ? previewFrameUrl(Math.floor(store.firstClipStart), store.outputMode, store.cropPosition)
     : null,
 )
 const settledFrameAddress = useDebouncedValue(() => frameAddress.value, PREVIEW_DELAY_MS)
@@ -58,7 +62,11 @@ const formatTitle = computed(() => t(`clipSettings.output.${store.outputMode}.ti
 /** One line that says what the next step will do. */
 const summary = computed(() => {
   const count = store.clips.length
-  if (!store.isValid) return t('clipSettings.summary.none')
+  if (!store.isValid) {
+    return store.splitMode === 'moments'
+      ? t('clipSettings.summary.noMoments')
+      : t('clipSettings.summary.none')
+  }
   if (store.splitMode === 'auto') {
     return t(
       'clipSettings.summary.auto',
@@ -67,8 +75,9 @@ const summary = computed(() => {
     )
   }
   const seconds = store.clips.reduce((sum, clip) => sum + (clip.end - clip.start), 0)
+  const kind = store.splitMode === 'moments' ? 'moments' : 'manual'
   return t(
-    'clipSettings.summary.manual',
+    `clipSettings.summary.${kind}`,
     { count, total: formatTime(seconds), format: formatTitle.value },
     count,
   )
@@ -124,7 +133,7 @@ const shortLastSeconds = computed(() => {
             @start-from="store.setStartFrom($event)"
           />
           <ManualClipsPanel
-            v-else
+            v-else-if="store.splitMode === 'manual'"
             :clips="store.manualClips"
             :total-seconds="store.total"
             :selected-index="store.selectedIndex"
@@ -134,6 +143,7 @@ const shortLastSeconds = computed(() => {
             @update="(index, change) => store.updateManualClip(index, change)"
             @remove="store.removeManualClip($event)"
           />
+          <MomentsSetup v-else :video-seconds="store.total" />
           <ClipRangeList
             v-if="store.splitMode === 'auto'"
             :clips="store.clips"
@@ -170,7 +180,7 @@ const shortLastSeconds = computed(() => {
     </template>
     <template #preview>
       <div class="clip-settings__preview">
-        <SourcePreview :source="sourceStore.source" :seek="store.seek" />
+        <SourcePreview :source="sourceStore.source" :seek="seek" />
         <OutputFramePreview
           v-if="settledFrameAddress && sourceStore.source?.isClippable"
           :src="settledFrameAddress"

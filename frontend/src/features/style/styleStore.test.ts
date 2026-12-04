@@ -96,6 +96,8 @@ describe('styleStore', () => {
       introText: '',
       outroText: 'Soon',
       captions: { ...captionClient.DEFAULT_CAPTION_SETTINGS },
+      aiHook: true,
+      coldOpen: false,
     })
     const store = await openStore()
     await settle()

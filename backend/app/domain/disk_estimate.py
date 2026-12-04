@@ -74,7 +74,7 @@ def estimate_job(
         download = longest * rate
     else:
         download = 0
-    output = sum(clip.length for clip in clips) * OUTPUT_BYTES_PER_SECOND
+    output = int(sum(clip.length for clip in clips) * OUTPUT_BYTES_PER_SECOND)
     return DiskEstimate(download_bytes=download, output_bytes=output)
 
 

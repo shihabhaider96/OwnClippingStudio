@@ -1,7 +1,8 @@
 """Clip settings of the second step: how the video is cut and how the clips are framed.
 
-Pure Python, whole seconds only. The same rules are mirrored in the frontend
-(`src/features/clip-settings/splitMath.ts`) for instant feedback; both are tested with the
+Pure Python. Times are seconds: whole ones for auto split and manual clips, with milliseconds for
+found moments, which must start and end between two words. The same rules are mirrored in the
+frontend (`src/features/clip-settings/splitMath.ts`) for instant feedback; both are tested with the
 shared cases in `shared/clip-split-cases.json`, so they cannot drift apart.
 """
 
@@ -25,6 +26,8 @@ class SplitMode(StrEnum):
 
     AUTO = "auto"
     MANUAL = "manual"
+    # Clips are the moments the person picked from "Find moments".
+    MOMENTS = "moments"
 
 
 class OutputMode(StrEnum):
@@ -66,17 +69,43 @@ class SettingsError(Exception):
         self.detail = detail
 
 
+def exact_seconds(value: float) -> float:
+    """Seconds rounded to milliseconds; whole numbers stay integers (`30`, not `30.0`)."""
+    rounded = round(value * 1000)
+    return rounded // 1000 if rounded % 1000 == 0 else rounded / 1000
+
+
 @dataclass(frozen=True, slots=True)
 class ClipRange:
-    """One clip: where it starts and ends in the video, in whole seconds."""
+    """One clip: where it starts and ends in the video, in seconds (to the millisecond)."""
 
-    start: int
-    end: int
+    start: float
+    end: float
+
+    def __post_init__(self) -> None:
+        """Normalize the times, so equal ranges also look the same when written out."""
+        object.__setattr__(self, "start", exact_seconds(self.start))
+        object.__setattr__(self, "end", exact_seconds(self.end))
 
     @property
-    def length(self) -> int:
+    def length(self) -> float:
         """Clip length in seconds."""
-        return self.end - self.start
+        return exact_seconds(self.end - self.start)
+
+    @property
+    def start_ms(self) -> int:
+        """Start in milliseconds."""
+        return round(self.start * 1000)
+
+    @property
+    def end_ms(self) -> int:
+        """End in milliseconds."""
+        return round(self.end * 1000)
+
+    @property
+    def length_ms(self) -> int:
+        """Length in milliseconds."""
+        return self.end_ms - self.start_ms
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +118,10 @@ class ClipSettings:
     clip_count: int = DEFAULT_COUNT
     start_from: int = 0
     manual_clips: tuple[ClipRange, ...] = ()
+    # The picked moments (moments mode), in the order they happen in the video.
+    moment_clips: tuple[ClipRange, ...] = ()
+    # The id of the moment behind each of `moment_clips`.
+    moment_ids: tuple[str, ...] = ()
     output_mode: OutputMode = OutputMode.FIT_BLUR
     crop_position: int = DEFAULT_CROP_POSITION
 
@@ -159,12 +192,12 @@ def split_clips(total: int, length: int, count: int, start_from: int) -> list[Cl
     return clips
 
 
-def last_clip_is_short(clips: list[ClipRange], length: int) -> bool:
+def last_clip_is_short(clips: list[ClipRange], length: float) -> bool:
     """True when the final clip is shorter than the chosen length (so the person is warned)."""
     return bool(clips) and clips[-1].length < length
 
 
-def manual_clip_error(start: int, end: int, total: int) -> SettingsErrorCode | None:
+def manual_clip_error(start: float, end: float, total: int) -> SettingsErrorCode | None:
     """Check one manual clip; `None` means it is fine."""
     if start < 0 or end > total:
         return SettingsErrorCode.CLIP_OUT_OF_RANGE
@@ -174,9 +207,11 @@ def manual_clip_error(start: int, end: int, total: int) -> SettingsErrorCode | N
 
 
 def clips_of(settings: ClipSettings, total: int) -> list[ClipRange]:
-    """The clips these settings produce (auto split computed, manual list as given)."""
+    """The clips these settings produce (auto split computed, the other lists as given)."""
     if settings.split_mode is SplitMode.MANUAL:
         return list(settings.manual_clips)
+    if settings.split_mode is SplitMode.MOMENTS:
+        return list(settings.moment_clips)
     return split_clips(total, settings.length_seconds, settings.clip_count, settings.start_from)
 
 
@@ -194,6 +229,11 @@ def validate_settings(settings: ClipSettings, total: int, source_is_vertical: bo
         )
     if settings.split_mode is SplitMode.MANUAL:
         _validate_manual(settings.manual_clips, total)
+    elif settings.split_mode is SplitMode.MOMENTS:
+        # Nothing picked yet is fine here, so the mode is remembered while a search runs; a job
+        # needs a pick. Moments follow the manual limits; `total + 1` allows a last fraction.
+        if settings.moment_clips:
+            _validate_manual(settings.moment_clips, total + 1)
     else:
         _validate_auto(settings, total)
 

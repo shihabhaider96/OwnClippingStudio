@@ -40,6 +40,8 @@ def style_from_json(document: str | None) -> ClipStyle:
         outro_text=data["outro_text"],
         # Styles saved before captions existed have no entry.
         captions=_captions_from_data(data.get("captions")),
+        ai_hook=data.get("ai_hook", True),
+        cold_open=data.get("cold_open", False),
     )
 
 

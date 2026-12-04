@@ -7,9 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from app.application.job_ports import CancelToken, RenderRequest
+from app.application.cold_open_request import with_cold_open
+from app.application.job_ports import CancelToken, ColdOpen, RenderRequest
 from app.domain.clip_settings import OutputMode
+from app.domain.clip_style import ClipStyle
 from app.domain.crop_path import CropKeyframe, CropPath
+from app.domain.template_catalog import IntroTemplate
 from app.infrastructure.ffmpeg_commands import FILTER_FILE_THRESHOLD, build_video_filter
 from app.infrastructure.ffmpeg_render import FfmpegClipRenderer
 
@@ -172,3 +175,43 @@ def test_a_failing_ffmpeg_reports_its_message(video: Path, tmp_path: Path) -> No
         FfmpegClipRenderer(lambda: tmp_path).render(request, lambda _: None, CancelToken())
     assert caught.value.code == "ffmpeg_failed"
     assert "missing.mp4" in caught.value.detail
+
+
+@pytest.mark.parametrize("silent", [False, True])
+@pytest.mark.parametrize("intro", [IntroTemplate.NONE, IntroTemplate.TITLE_CARD])
+def test_a_cold_open_is_played_before_the_clip(
+    video: Path, tmp_path: Path, silent: bool, intro: IntroTemplate
+) -> None:
+    source = video
+    if silent:
+        source = tmp_path / "silent.mp4"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(video), "-an", "-c:v", "copy", str(source)],
+            check=True,
+        )
+    out = tmp_path / "cold.mp4"
+    request = RenderRequest(
+        input_path=source,
+        output_path=out,
+        start_offset=0.0,
+        length=3.0,
+        mode=OutputMode.CENTER_CROP,
+        source_width=640,
+        source_height=360,
+        crop_path=None,
+        position_offset=0.0,
+        style=ClipStyle(intro=intro),
+        has_audio=not silent,
+        frame_rate=25.0,
+        output_size=(360, 640),
+        draft=True,
+    )
+    FfmpegClipRenderer(lambda: tmp_path).render(
+        with_cold_open(request, ColdOpen(source, 4.0, 2.0), 0), lambda _: None, CancelToken()
+    )
+    made = probe(out)
+    # Cards bring their own silent sound track, so only a plain silent clip has none.
+    assert made["audio"] == float(not silent or intro is not IntroTemplate.NONE)
+    # The clip, the 2 seconds before it and, with a card, the card.
+    card = made["duration"] - 5.0
+    assert card == pytest.approx(0.0, abs=0.15) if intro is IntroTemplate.NONE else card > 1.0

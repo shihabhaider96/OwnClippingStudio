@@ -133,7 +133,9 @@
       "auto": "Auto split",
       "manual": "Manual",
       "autoHint": "The app cuts equal clips one after another.",
-      "manualHint": "You choose the start and end of every clip."
+      "manualHint": "You choose the start and end of every clip.",
+      "moments": "Find moments",
+      "momentsHint": "The app listens to the video and picks the parts that work as clips on their own."
     },
     "auto": {
       "lengthLabel": "How long should each clip be?",
@@ -223,7 +225,9 @@
     "summary": {
       "auto": "{count} clip of {length}, {format} | {count} clips of {length} each, {format}",
       "manual": "{count} clip, {total} in total, {format} | {count} clips, {total} in total, {format}",
-      "none": "Add at least one clip to continue."
+      "none": "Add at least one clip to continue.",
+      "moments": "{count} moment, {total} in total, {format} | {count} moments, {total} in total, {format}",
+      "noMoments": "Find moments and pick at least one to continue."
     },
     "errors": {
       "saveTitle": "Your settings could not be saved.",
@@ -740,6 +744,114 @@
         "libraries_missing": "Uses the processor: the CUDA libraries are missing. Start the app again with scripts/start.ps1.",
         "check_failed": "Uses the processor: the card could not be checked"
       }
+    }
+  },
+  "moments": {
+    "search": {
+      "title": "Find moments",
+      "description": "Everything runs on this PC. Each moment is as long as it needs to be, about 15 to 90 seconds.",
+      "languageTitle": "Spoken language",
+      "languageHint": "Auto detect listens in several places. Pick the language if it gets it wrong.",
+      "betterAdvised": "Better is recommended for Urdu and Hindi.",
+      "closeOthers": "Close Chrome tabs, Discord and games for best speed.",
+      "find": "Find moments",
+      "again": "Search again",
+      "estimate": "Takes about {count} minute for this video. | Takes about {count} minutes for this video.",
+      "onProcessor": "The graphics card is not free, so the processor does the work.",
+      "download": "The first time, about {size} is downloaded once.",
+      "stop": "Stop",
+      "working": "Working…",
+      "percent": "{percent}% done",
+      "keepWorking": "You can leave this screen. The search goes on and continues after a restart.",
+      "stopped": "Stopped. What was already heard is kept for the next search.",
+      "nothing": "No moment was strong enough. Try Better caption quality, or use Auto split or Manual."
+    },
+    "stages": {
+      "waiting": "Waiting for the running work to finish…",
+      "downloading_models": "Downloading the models…",
+      "getting_audio": "Listening to the video…",
+      "listening": "Listening to the video…",
+      "finding": "Finding moments…",
+      "checking": "Finding moments…"
+    },
+    "failures": {
+      "no_speech": "No speech was found in this video, so there are no moments to pick.",
+      "model_failed": "The language model could not run. Close other programs and search again.",
+      "model_download_failed": "A model did not download completely. Search again to continue the download.",
+      "no_internet": "No internet connection. Check it and search again.",
+      "disk_full": "The drive of the work folder is full. Free some space and search again.",
+      "audio_failed": "The sound of the video could not be read. Search again, or use a file from your PC.",
+      "ffmpeg_missing": "FFmpeg was not found. Run scripts/check-tools.ps1 for install steps.",
+      "transcription_failed": "Speech to text failed. Search again to continue where it stopped.",
+      "download_failed": "The sound could not be downloaded. Search again, or update yt-dlp in Settings.",
+      "unavailable": "The video could not be downloaded. Check that it still plays in your browser.",
+      "unexpected": "Something went wrong. Search again; finished work is kept."
+    },
+    "errors": {
+      "no_source": "Choose a video first.",
+      "moments_running": "A search is running. Wait for it or stop it first.",
+      "moment_not_found": "That moment is gone. Search again.",
+      "download_consent_needed": "The models have to be downloaded first. Press Find moments and agree.",
+      "not_enough_space": "There is not enough free space on the drive of the work folder.",
+      "bad_moment_range": "A moment must be between 3 seconds and 3 minutes long.",
+      "unknown": "That did not work. Try again.",
+      "backend_unreachable": "The app's backend is not running. Start it with scripts/start.ps1."
+    },
+    "consent": {
+      "title": "Download the models once?",
+      "message": "Finding moments needs these files: {list}. About {total} in total, downloaded once into the work folder and checked. Nothing from your video is uploaded.",
+      "item": "{name} ({size})",
+      "separator": ", ",
+      "names": {
+        "speech": "speech model",
+        "runtime": "llama.cpp",
+        "language": "language model Qwen3.5-4B",
+        "sound": "sound classifier"
+      },
+      "confirm": "Download and search",
+      "cancel": "Not now"
+    },
+    "categories": {
+      "funny": "Funny",
+      "angry": "Angry",
+      "emotional": "Emotional",
+      "story": "Story",
+      "opinion": "Opinion",
+      "tip": "Tip",
+      "surprising": "Surprising"
+    },
+    "list": {
+      "title": "{count} moment found | {count} moments found",
+      "description": "{count} picked as a clip. Click a moment to play it. | {count} picked as clips. Click a moment to play it.",
+      "filter": "Show category",
+      "all": "All",
+      "selectAll": "Select all",
+      "selectNone": "Select none"
+    },
+    "card": {
+      "use": "Use as a clip: {title}",
+      "play": "Play: {title}",
+      "range": "{start} – {end}",
+      "length": "Length {time}",
+      "score": "Score {score}",
+      "firstWords": "Starts: “{words}…”",
+      "adjust": "Adjust"
+    },
+    "adjust": {
+      "label": "Start and end of the moment",
+      "hint": "The handles jump from sentence to sentence, so nothing is cut in the middle.",
+      "startsWith": "First sentence",
+      "endsWith": "Last sentence",
+      "play": "Play this range",
+      "cancel": "Cancel",
+      "apply": "Apply"
+    },
+    "hooks": {
+      "switch": "AI hook text",
+      "switchHint": "Each clip opens with the line written for its moment. You can change the lines.",
+      "field": "Hook for clip {clip} ({time})",
+      "coldOpen": "Cold open",
+      "coldOpenHint": "Plays the most striking 2 to 3 seconds first, then the clip from its start."
     }
   }
 }

@@ -14,6 +14,7 @@ from app.api.jobs import CaptionRepoDep, RuntimeDep, StyleRepoDep
 from app.api.schemas import CaptionEditBody, CaptionsResponse, ErrorBody, ErrorResponse
 from app.api.source import RepositoryDep
 from app.application.caption_use_cases import CaptionActions
+from app.application.moment_use_cases import SavedWords
 from app.domain.caption_job import CaptionError, CaptionErrorCode
 
 router = APIRouter(prefix="/captions", tags=["captions"])
@@ -45,7 +46,8 @@ def get_caption_actions(
     runtime: RuntimeDep,
 ) -> CaptionActions:
     """The caption use cases around the app's stores and caption job."""
-    return CaptionActions(sources, clip_settings, styles, captions, runtime.captions)
+    words = SavedWords(runtime.moments.tools.transcripts)
+    return CaptionActions(sources, clip_settings, styles, captions, runtime.captions, words)
 
 
 ActionsDep = Annotated[CaptionActions, Depends(get_caption_actions)]

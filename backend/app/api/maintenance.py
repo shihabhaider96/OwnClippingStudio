@@ -38,7 +38,7 @@ def get_housekeeping(jobs: JobsDep, runtime: RuntimeDep) -> Housekeeping:
         runtime.previews,
         runtime.slot,
         runtime.folders,
-        lambda: runtime.storage.is_moving,
+        lambda: runtime.storage.is_moving or runtime.moments.is_searching,
     )
 
 

@@ -32,14 +32,14 @@ def preview_plan(
     """
     if part is PreviewPart.CAPTIONS:
         shown = list(lines) or sample_lines(sample)
-        found = caption_window(clip.length * 1000, shown, INTRO_PREVIEW_MS)
+        found = caption_window(clip.length_ms, shown, INTRO_PREVIEW_MS)
         start = clip.start + found.start_ms // 1000
         window = ClipRange(start, min(clip.end, start + INTRO_PREVIEW_MS // 1000))
     else:
         shown = list(lines)
         window = preview_range(clip, part)
-    offset = (window.start - clip.start) * 1000
-    return window, shift_lines(shown, offset, window.length * 1000)
+    offset = window.start_ms - clip.start_ms
+    return window, shift_lines(shown, offset, window.length_ms)
 
 
 def preview_size(mode: OutputMode, source_width: int, source_height: int) -> tuple[int, int]:

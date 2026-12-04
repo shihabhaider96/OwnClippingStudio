@@ -97,6 +97,9 @@ class ClipJob:
     error: str | None = None
     # The words burned into this clip, copied from the caption editor when the job was created.
     captions: tuple[CaptionLine, ...] = ()
+    # For a clip made from a moment: its own hook line, and the part of the video played first.
+    hook_text: str = ""
+    cold_open: ClipRange | None = None
 
 
 @dataclass(slots=True)

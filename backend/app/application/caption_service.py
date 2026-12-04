@@ -269,7 +269,7 @@ class CaptionService:
             words = speech.transcribe(audio, transcribing, token)
         finally:
             shutil.rmtree(work, ignore_errors=True)
-        return segment(clean_words(words, clip.length * 1000))
+        return segment(clean_words(words, clip.length_ms))
 
     def _media(
         self,

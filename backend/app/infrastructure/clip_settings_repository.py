@@ -22,7 +22,9 @@ def settings_from_json(document: str) -> ClipSettings:
     data: dict[str, Any] = json.loads(document)
     data["split_mode"] = SplitMode(data["split_mode"])
     data["output_mode"] = OutputMode(data["output_mode"])
-    data["manual_clips"] = tuple(ClipRange(**clip) for clip in data.get("manual_clips", ()))
+    for name in ("manual_clips", "moment_clips"):
+        data[name] = tuple(ClipRange(**clip) for clip in data.get(name, ()))
+    data["moment_ids"] = tuple(data.get("moment_ids", ()))
     return ClipSettings(**data)
 
 

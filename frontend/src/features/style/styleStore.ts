@@ -17,6 +17,7 @@ import {
 } from '@/core/api/styleClient'
 import { useCaptionStore } from '@/features/captions/captionStore'
 import { useClipSettingsStore } from '@/features/clip-settings/clipSettingsStore'
+import { useMomentsStore } from '@/features/moments/momentsStore'
 import { useSourceStore } from '@/features/source/sourceStore'
 import { limitText, partToShow } from './templates'
 
@@ -55,12 +56,17 @@ export const useStyleStore = defineStore('style', () => {
   const sourceStore = useSourceStore()
   const clipSettings = useClipSettingsStore()
   const captionStore = useCaptionStore()
+  const momentsStore = useMomentsStore()
 
   const intro = ref<IntroTemplate>('none')
   const outro = ref<OutroTemplate>('none')
   const introText = ref('')
   const outroText = ref('')
   const captions = ref<CaptionSettingsData>({ ...DEFAULT_CAPTION_SETTINGS })
+  /** For clips made from moments: each shows its own hook line with "Hook text". */
+  const aiHook = ref(true)
+  /** For clips made from moments: the most striking line is played first. */
+  const coldOpen = ref(false)
   /** Which part of the first clip the preview shows. */
   const part = ref<PreviewPart>('intro')
   const loaded = ref(false)
@@ -76,10 +82,15 @@ export const useStyleStore = defineStore('style', () => {
   const attempt = ref(0)
 
   const source = computed(() => sourceStore.source)
+  /** True when the clips are found moments. */
+  const forMoments = computed(() => clipSettings.splitMode === 'moments')
+  /** True when clips start with their moment's most striking line. */
+  const opensCold = computed(() => forMoments.value && coldOpen.value)
   /** True when something is chosen for the part shown in the preview. */
   const partHasTemplate = computed(() => {
     if (part.value === 'captions') return captions.value.template !== 'none'
-    return (part.value === 'intro' ? intro : outro).value !== 'none'
+    if (part.value === 'outro') return outro.value !== 'none'
+    return intro.value !== 'none' || opensCold.value
   })
 
   let loadedForSource: string | null = null
@@ -100,6 +111,8 @@ export const useStyleStore = defineStore('style', () => {
       introText: introText.value,
       outroText: outroText.value,
       captions: { ...captions.value },
+      aiHook: aiHook.value,
+      coldOpen: coldOpen.value,
     }
   }
 
@@ -134,6 +147,8 @@ export const useStyleStore = defineStore('style', () => {
     introText.value = ''
     outroText.value = ''
     captions.value = { ...DEFAULT_CAPTION_SETTINGS }
+    aiHook.value = true
+    coldOpen.value = false
     part.value = 'intro'
     saveError.value = null
     previewSrc.value = null
@@ -154,7 +169,15 @@ export const useStyleStore = defineStore('style', () => {
         introText.value = saved.introText
         outroText.value = saved.outroText
         captions.value = saved.captions
-        part.value = partToShow('intro', saved.intro, saved.outro, saved.captions.template)
+        aiHook.value = saved.aiHook
+        coldOpen.value = saved.coldOpen
+        part.value = partToShow(
+          'intro',
+          saved.intro,
+          saved.outro,
+          saved.captions.template,
+          saved.coldOpen,
+        )
       }
     } catch (caught) {
       if (loadedForSource !== sourceId) return
@@ -197,7 +220,7 @@ export const useStyleStore = defineStore('style', () => {
     if (!previewing.value || !current || !loaded.value) return null
     if (!clipSettings.loaded || !clipSettings.isValid) return null
     const ends = {
-      intro: [intro.value, introText.value],
+      intro: [intro.value, introText.value, aiHook.value, opensCold.value],
       outro: [outro.value, outroText.value],
       captions: null,
     }
@@ -206,6 +229,8 @@ export const useStyleStore = defineStore('style', () => {
       part.value,
       ends[part.value],
       captionLook(),
+      // The first moment's hook line is drawn by "Hook text".
+      forMoments.value ? momentsStore.picked[0]?.hook : null,
       clipSettings.clips[0],
       clipSettings.clips.length,
       clipSettings.outputMode,
@@ -289,7 +314,13 @@ export const useStyleStore = defineStore('style', () => {
 
   /** Shows the preview of `preferred`, or of what is chosen when it has nothing. */
   function show(preferred: PreviewPart): void {
-    part.value = partToShow(preferred, intro.value, outro.value, captions.value.template)
+    part.value = partToShow(
+      preferred,
+      intro.value,
+      outro.value,
+      captions.value.template,
+      opensCold.value,
+    )
   }
 
   /** Chooses the intro and shows its preview. */
@@ -328,6 +359,21 @@ export const useStyleStore = defineStore('style', () => {
     changed()
   }
 
+  /** Shows each moment's own hook line; switching it on chooses "Hook text". */
+  function setAiHook(on: boolean): void {
+    aiHook.value = on
+    if (on) intro.value = 'hook_text'
+    show('intro')
+    changed()
+  }
+
+  /** Plays the most striking line of each moment first. */
+  function setColdOpen(on: boolean): void {
+    coldOpen.value = on
+    show('intro')
+    changed()
+  }
+
   /** Switches the preview to another part of the clip. */
   function showPart(next: PreviewPart): void {
     part.value = next
@@ -358,6 +404,8 @@ export const useStyleStore = defineStore('style', () => {
     introText,
     outroText,
     captions,
+    aiHook,
+    coldOpen,
     part,
     loaded,
     saveError,
@@ -369,6 +417,8 @@ export const useStyleStore = defineStore('style', () => {
     setIntroText,
     setOutroText,
     setCaptions,
+    setAiHook,
+    setColdOpen,
     showPart,
     retryPreview,
     openPreview,

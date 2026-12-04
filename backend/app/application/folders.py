@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -112,8 +112,12 @@ class FolderService:
         captions: CaptionService,
         previews: StylePreviewService,
         slot: HeavySlot,
+        also_busy: Callable[[], bool] = lambda: False,
     ) -> None:
-        """Wire the saved choices, the folders everybody reads, and what has to be idle."""
+        """Wire the saved choices, the folders everybody reads, and what has to be idle.
+
+        `also_busy` tells about other work that uses the work folder (a search for moments).
+        """
         self._settings = settings
         self._folders = folders
         self._defaults = defaults
@@ -123,6 +127,7 @@ class FolderService:
         self._captions = captions
         self._previews = previews
         self._slot = slot
+        self._also_busy = also_busy
         self._lock = threading.Lock()
         self._move = MoveState()
         self._token: CancelToken | None = None
@@ -291,7 +296,8 @@ class FolderService:
         Raises:
             JobError: `BUSY`.
         """
-        if self.is_moving or self._captions.is_writing or self._jobs.active():
+        busy = self.is_moving or self._captions.is_writing or self._also_busy()
+        if busy or self._jobs.active():
             raise JobError(JobErrorCode.BUSY)
         # A preview can be made again, and it reads from the work folder.
         self._previews.cancel()

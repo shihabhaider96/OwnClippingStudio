@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from app.application.caption_ports import CaptionRepository
 from app.application.caption_use_cases import usable_captions
+from app.application.moment_ports import MomentRepository
+from app.application.moment_use_cases import clip_extras
 from app.application.preview_ports import ClipSettingsRepository
 from app.application.source_ports import SourceRepository
 from app.application.style_ports import StyleRepository
 from app.application.style_preview import PreviewRequest, PreviewState, StylePreviewService
+from app.domain.captions import video_key
 from app.domain.clip_settings import clips_of, whole_seconds
 from app.domain.clip_style import ClipStyle, PreviewPart, StyleError, StyleErrorCode, validate_style
 from app.domain.source import Source
@@ -69,12 +72,14 @@ class StartStylePreview:
         settings: ClipSettingsRepository,
         previews: StylePreviewService,
         captions: CaptionRepository,
+        moments: MomentRepository,
     ) -> None:
         """Wire the stores and the preview renderer."""
         self._sources = sources
         self._settings = settings
         self._previews = previews
         self._captions = captions
+        self._moments = moments
 
     def execute(self, style: ClipStyle, part: PreviewPart, sample_text: str = "") -> PreviewState:
         """Check the request and queue it; the render itself runs on the preview thread.
@@ -94,6 +99,9 @@ class StartStylePreview:
             raise StyleError(StyleErrorCode.NO_SETTINGS, "There are no clips.")
         words = usable_captions(self._captions.current(), source, clips)
         lines = words.lines_of(1) if words else ()
+        hook, opening = clip_extras(settings, style, self._moments.current(), video_key(source), 1)[
+            0
+        ]
         return self._previews.start(
-            PreviewRequest(source, settings, style, part, clips, lines, sample_text)
+            PreviewRequest(source, settings, style, part, clips, lines, sample_text, hook, opening)
         )

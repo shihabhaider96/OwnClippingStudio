@@ -89,7 +89,7 @@ Everything must still work on the processor alone.
 |---|---|
 | Folders | Clips `F:\OwnClipping\Clips`, work folder (models, cache, temp, thumbnails) `F:\OwnClipping\Data`; both changeable in Settings; without drive F `Videos\OwnClipping` and `data/`. `jobs.db` stays in `data/`. |
 | GPU | Every use has an automatic CPU fallback. One GPU-heavy thing at a time through the shared `HeavySlot` (also for any later AI model). CTranslate2 uses `int8_float32` or `int8`, never `float16`. CUDA libraries are pip packages in the venv, never installed system-wide. |
-| NVENC | FFmpeg 9.1 needs driver 610+; R580 appears to be the last branch for this card, so export currently uses libx264. |
+| NVENC | Decided 2026-12-04: export stays on the processor (libx264). FFmpeg 9.1 needs driver 610+ and R580 appears to be the last branch for this card. Keep the NVENC code and its fallback; add nothing for it. |
 
 Use the latest stable versions, pinned (`package.json` lock file, `requirements.txt` / `uv.lock`).
 
@@ -187,6 +187,9 @@ it. Instead start a test backend on another port (for example 8765) with a separ
 that server afterwards. Never write to the real `Videos\OwnClipping` folder or to the real `jobs.db`.
 Automated tests use fakes and temporary folders only.
 
+All test downloads and scratch files go on drive F, in `F:\OwnClipping\TestScratch` (never on C), and are
+deleted at the end of the task. Never write to the real `F:\OwnClipping\Clips` or `F:\OwnClipping\Data`.
+
 ### Report format
 ```
 ## Task <n>: <title>  (<date>)
@@ -215,7 +218,8 @@ Automated tests use fakes and temporary folders only.
 | 7 | Style: intro/outro templates with preview | ✅ |
 | 8 | Captions: faster-whisper, editor, caption styles, .srt | ✅ |
 | 9 | Polish + testing: edge cases, long videos, live streams, README | ✅ |
-| 10 | Storage on drive F, graphics card speed-up (NVENC export blocked by the driver) | 🟡 |
+| 10 | Storage on drive F, graphics card speed-up for captions (export stays on the processor) | ✅ |
+| 11 | Find moments: local transcript + local model pick self-contained clips; AI hook and cold open | 🟡 |
 
 Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
@@ -223,8 +227,9 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** Task 10: waiting for the developer's decision on NVENC export (see the report).
-**Last completed work:** Task 10 folders and captions on the graphics card (2026-12-04).
+**Current task:** Task 11: code is built; still open are the full real run (English link and an Urdu local file, real
+clips, browser check), the task report and removing `F:\OwnClipping\TestScratch`.
+**Last completed work:** Task 11 Find moments, backend and screens, with AI hook text and cold open (2026-12-04).
 **Overall state:** The app is complete and runs. Frontend and backend lint, type-check, tests, build and
 `story:build` pass. Export still uses the processor. Open limitations are listed in README.md.
 
@@ -320,13 +325,28 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
   cuda_libraries,cuda_check}.py`. `FfmpegClipRenderer(scratch, use_gpu=...)` tries `h264_nvenc` (`NVENC_ARGUMENTS`,
   quality untested) and falls back to libx264; `ProcessTranscriber(gpu_compute)` runs whisper on CUDA with a CPU
   fallback. Frontend: `core/api/storageClient.ts`, `features/settings/{storageStore,FoldersSection,GraphicsSection}`.
+- Task 11, Find moments: third mode on Clip Settings. `GET /api/moments?language&quality`, `POST .../find` (needs
+  `allow_download` while models are missing), `/cancel`, `/select`, `PATCH .../{id}`, `GET .../sentences`,
+  `.../events` (SSE). Domain: `sentences.py`, `moments.py` (limits, merge, ranking), `moment_prompt.py` (prompts,
+  strict JSON schema and parsing), `moment_signals.py` (loudness, speech rate, reactions, "Most replayed", language
+  vote), `cold_open.py`, `moment_job.py`. `application/{moment_service,moment_listening,moment_judging,
+  moment_use_cases}.py`: one resumable search per video on its own thread, shared `HeavySlot`, saved after every
+  10-minute transcript piece and every model window. Transcripts are kept per video, language and quality
+  (migration `0008`) and captions of found moments are cut from them.
+  Infrastructure: `moment_models.py` (pinned llama.cpp Vulkan, Qwen3.5-4B Q4_K_S and YAMNet with size and SHA-256,
+  in `<work>/models/find-moments`), `llama_server.py` (loopback, random port and key, card with CPU fallback, starts
+  only after speech to text has exited), `recordings.py`, `moment_repository.py`.
+  Hooks: `ClipStyle.ai_hook` / `cold_open`; a clip carries `hook_text` and `cold_open`; `ffmpeg_style.py` joins the
+  cold open in front. Frontend: `core/api/momentClient.ts`, `features/moments` (`momentsStore`, `MomentsSetup`,
+  components), `CheckField`, `--color-category-*` tokens; `TimelineRange` takes `describe`, `SourcePreview`
+  seeks with `endSeconds`.
 
 ### Important notes for the next task
+- Find moments: never load the language model while whisper is running (4 GB card). Keep prompts, JSON schema and
+  parser in `moment_prompt.py` together. Changing a model means new size and SHA-256 in `moment_models.py`.
 - `OWNCLIPPING_DATA_DIR` switches the drive F defaults off; keep it set for every test run, so nothing touches
   `F:\OwnClipping`. `tests/conftest.py` replaces the graphics probe, so unit tests never touch the card.
-- NVENC is waiting for the developer's decision (an older FFmpeg, for example from the `imageio-ffmpeg` package, which
-  Claude Code's permission check did not allow without them). Do not add it without their permission. Afterwards
-  compare `-cq 22` with CRF 20 on a real clip and measure.
+- NVENC: the developer decided to leave export on the processor. Remove nothing, add no other FFmpeg.
 - The developer's Vite holds a per-project lock; for browser tests serve `frontend/dist` from the test backend.
 - Child programs that can run during a job must use `process.creation_flags()` (own hidden console), or Ctrl+C on
   the app window kills them and the job ends "failed" instead of resuming.

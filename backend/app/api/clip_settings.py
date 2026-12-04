@@ -20,10 +20,12 @@ from app.application.clip_settings_use_cases import (
     PreviewError,
     SaveClipSettings,
 )
+from app.application.moment_ports import MomentRepository
 from app.application.preview_ports import ClipSettingsRepository, FrameGrabber, StreamResolver
 from app.domain.clip_settings import OutputMode, SettingsError, SettingsErrorCode
 from app.infrastructure.clip_settings_repository import SqliteClipSettingsRepository
 from app.infrastructure.ffmpeg_frame import FfmpegFrameGrabber
+from app.infrastructure.moment_repository import SqliteMomentRepository
 from app.infrastructure.ytdlp_stream import YtDlpStreamResolver
 
 router = APIRouter(prefix="/clip-settings", tags=["clip-settings"])
@@ -55,6 +57,14 @@ def get_settings_repository(settings: SettingsDep) -> ClipSettingsRepository:
 _STREAM_RESOLVER = YtDlpStreamResolver()
 
 
+def get_moment_repository(settings: SettingsDep) -> MomentRepository:
+    """The search for moments; override in tests."""
+    return SqliteMomentRepository(settings.db_path)
+
+
+MomentRepoDep = Annotated[MomentRepository, Depends(get_moment_repository)]
+
+
 def get_stream_resolver() -> StreamResolver:
     """Stream finder (yt-dlp), one shared instance so its address cache works; override in tests."""
     return _STREAM_RESOLVER
@@ -81,10 +91,13 @@ def get_clip_settings(
 
 @router.put("", response_model=ClipSettingsModel)
 def save_clip_settings(
-    body: ClipSettingsModel, sources: RepositoryDep, settings: SettingsRepoDep
+    body: ClipSettingsModel,
+    sources: RepositoryDep,
+    settings: SettingsRepoDep,
+    moments: MomentRepoDep,
 ) -> ClipSettingsModel:
     """Validate and save the settings."""
-    saved = SaveClipSettings(sources, settings).execute(body.to_domain())
+    saved = SaveClipSettings(sources, settings, moments).execute(body.to_domain())
     return ClipSettingsModel.from_domain(saved)
 
 

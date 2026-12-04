@@ -13,6 +13,8 @@ import { useCaptionStore } from '@/features/captions/captionStore'
 import CaptionEditorDialog from '@/features/captions/components/CaptionEditorDialog.vue'
 import CaptionSection from '@/features/captions/components/CaptionSection.vue'
 import { useClipSettingsStore } from '@/features/clip-settings/clipSettingsStore'
+import MomentHooksSection from '@/features/moments/components/MomentHooksSection.vue'
+import { useMomentsStore } from '@/features/moments/momentsStore'
 import { useJobStore } from '@/features/results/jobStore'
 import { useStartErrorText } from '@/features/results/useStartErrorText'
 import StepScreen from '@/features/shell/StepScreen.vue'
@@ -29,6 +31,7 @@ const captions = useCaptionStore()
 const sourceStore = useSourceStore()
 const clipSettings = useClipSettingsStore()
 const jobStore = useJobStore()
+const moments = useMomentsStore()
 const store = useStyleStore()
 const startErrorText = useStartErrorText()
 
@@ -45,6 +48,14 @@ onUnmounted(() => {
 const editing = ref(false)
 /** True while "No captions yet" asks how to go on. */
 const asking = ref(false)
+
+const forMoments = computed(() => clipSettings.splitMode === 'moments')
+/** "AI hook text" counts only while the intro that shows it is chosen. */
+const aiHookOn = computed(() => store.aiHook && store.intro === 'hook_text')
+/** The typed intro text is replaced by each moment's own line. */
+const introText = computed(() =>
+  forMoments.value && aiHookOn.value ? null : textField(store.intro, store.introText),
+)
 
 const captionsOn = computed(() => store.captions.template !== 'none')
 /** The clips cannot be made while their captions are still being written. */
@@ -160,10 +171,20 @@ async function createWithoutCaptions(): Promise<void> {
             :description="t('style.intro.description')"
             :options="introOptions"
             :selected="store.intro"
-            :text="textField(store.intro, store.introText)"
+            :text="introText"
             :disabled="!store.loaded"
             @select="store.setIntro($event)"
             @text="store.setIntroText($event)"
+          />
+          <MomentHooksSection
+            v-if="forMoments"
+            :ai-hook="aiHookOn"
+            :cold-open="store.coldOpen"
+            :hooks="moments.picked"
+            :disabled="!store.loaded"
+            @ai-hook="store.setAiHook($event)"
+            @cold-open="store.setColdOpen($event)"
+            @hook="(id, hook) => moments.change(id, { hook })"
           />
         </AppCard>
         <AppCard>

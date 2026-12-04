@@ -12,6 +12,8 @@ from app.application.heavy_work import HeavySlot
 from app.application.job_ports import DiskSpace, FolderOpener, JobFolders, ThumbnailMaker
 from app.application.job_runner import JobRunner
 from app.application.job_worker import JobWorker
+from app.application.moment_listening import Listening
+from app.application.moment_service import MomentService, SearchTools
 from app.application.style_preview import StylePreviewService
 from app.config import Settings
 from app.infrastructure.caption_repository import SqliteCaptionRepository
@@ -25,11 +27,20 @@ from app.infrastructure.folder_opener import SystemFolderOpener
 from app.infrastructure.folder_system import LocalFolderSystem
 from app.infrastructure.gpu_probe import NvidiaProbe
 from app.infrastructure.job_repository import SqliteJobRepository
+from app.infrastructure.llama_server import LlamaLanguageModel
 from app.infrastructure.media_probe import FfprobeMediaProbe
+from app.infrastructure.moment_models import MomentModelStore
+from app.infrastructure.moment_repository import (
+    SqliteMomentRepository,
+    SqliteRateRepository,
+    SqliteTranscriptRepository,
+)
+from app.infrastructure.recordings import WavRecordings
 from app.infrastructure.storage_settings import SqliteStorageSettings
 from app.infrastructure.whisper_model import WhisperModelStore
 from app.infrastructure.whisper_transcriber import ProcessTranscriber
 from app.infrastructure.ytdlp_download import YtDlpProcessDownloader
+from app.infrastructure.ytdlp_reader import YtDlpMetadataReader
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +60,7 @@ class Runtime:
     slot: HeavySlot
     storage: FolderService
     graphics: GraphicsService
+    moments: MomentService
 
 
 def build_runtime(settings: Settings) -> Runtime:
@@ -77,14 +89,40 @@ def build_runtime(settings: Settings) -> Runtime:
     # Clip jobs, previews and captions share one slot: only one heavy job runs at a time.
     slot = HeavySlot()
     previews = StylePreviewService(downloader, probe, renderer, folders, slot)
+    speech_models = WhisperModelStore(lambda: folders.models)
+    transcriber = ProcessTranscriber(graphics.speech_compute_type)
     captions = CaptionService(
         SqliteCaptionRepository(settings.db_path),
         downloader,
         probe,
         FfmpegAudioExtractor(),
-        WhisperModelStore(lambda: folders.models),
-        ProcessTranscriber(graphics.speech_compute_type),
+        speech_models,
+        transcriber,
         folders,
+        slot,
+    )
+    transcripts = SqliteTranscriptRepository(settings.db_path)
+    listening = Listening(
+        transcripts,
+        downloader,
+        probe,
+        FfmpegAudioExtractor(),
+        WavRecordings(),
+        transcriber,
+        folders,
+    )
+    moments = MomentService(
+        SearchTools(
+            repository=SqliteMomentRepository(settings.db_path),
+            transcripts=transcripts,
+            speech_models=speech_models,
+            models=MomentModelStore(lambda: folders.models),
+            listening=listening,
+            language_model=LlamaLanguageModel(lambda: folders.temp, graphics.language_model_on_gpu),
+            replays=YtDlpMetadataReader(),
+            rates=SqliteRateRepository(settings.db_path),
+            on_card=graphics.language_model_on_gpu,
+        ),
         slot,
     )
     defaults = FolderDefaults(
@@ -94,7 +132,16 @@ def build_runtime(settings: Settings) -> Runtime:
         settings.preferred_clips,
     )
     storage = FolderService(
-        chosen, folders, defaults, LocalFolderSystem(), disk, jobs, captions, previews, slot
+        chosen,
+        folders,
+        defaults,
+        LocalFolderSystem(),
+        disk,
+        jobs,
+        captions,
+        previews,
+        slot,
+        also_busy=lambda: moments.is_searching,
     )
     return Runtime(
         folders,
@@ -108,4 +155,5 @@ def build_runtime(settings: Settings) -> Runtime:
         slot,
         storage,
         graphics,
+        moments,
     )

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from app.application.caption_ports import CaptionRepository
 from app.application.caption_service import CaptionService
+from app.application.moment_ports import TranscriptWords
 from app.application.preview_ports import ClipSettingsRepository
 from app.application.source_ports import SourceRepository
 from app.application.style_ports import StyleRepository
@@ -17,9 +19,18 @@ from app.domain.caption_job import (
     CaptionSession,
     CaptionStatus,
 )
-from app.domain.caption_settings import CaptionQuality
-from app.domain.captions import CaptionLine, Captions, fingerprint_of, is_outdated, video_key
-from app.domain.clip_settings import ClipRange, clips_of, whole_seconds
+from app.domain.caption_segmenter import segment
+from app.domain.caption_settings import CaptionQuality, CaptionSource
+from app.domain.captions import (
+    CaptionLine,
+    Captions,
+    CaptionWord,
+    clean_words,
+    fingerprint_of,
+    is_outdated,
+    video_key,
+)
+from app.domain.clip_settings import ClipRange, SplitMode, clips_of, whole_seconds
 from app.domain.clip_style import ClipStyle
 from app.domain.source import Source
 
@@ -46,6 +57,16 @@ def empty_session(source: Source, ranges: list[ClipRange], revision: int) -> Cap
         captions=Captions(fingerprint_of(video_key(source), ranges)),
         revision=revision,
     )
+
+
+def words_of(words: Sequence[CaptionWord], clip: ClipRange) -> list[CaptionWord]:
+    """The words of a whole video that are spoken inside a clip, with times from its start."""
+    inside = [
+        CaptionWord(w.text, w.start_ms - clip.start_ms, w.end_ms - clip.start_ms)
+        for w in words
+        if clip.start_ms <= (w.start_ms + w.end_ms) // 2 < clip.end_ms
+    ]
+    return clean_words(inside, clip.length_ms)
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,13 +105,15 @@ class CaptionActions:
         styles: StyleRepository,
         captions: CaptionRepository,
         service: CaptionService,
+        words: TranscriptWords,
     ) -> None:
-        """Wire the stores and the caption job."""
+        """Wire the stores, the caption job and the saved transcripts."""
         self._sources = sources
         self._settings = settings
         self._styles = styles
         self._captions = captions
         self._service = service
+        self._words = words
 
     def read(self) -> CaptionsView:
         """The captions of the current video; empty when no video or clips are chosen."""
@@ -98,6 +121,9 @@ class CaptionActions:
             source, ranges = self._request()
         except CaptionError:
             return CaptionsView(self._service.ready_models)
+        with self._service.lock:
+            if usable_captions(self._captions.current(), source, ranges) is None:
+                self._from_transcript(source, ranges)
         return self._view(source, ranges)
 
     def generate(self) -> CaptionsView:
@@ -108,6 +134,8 @@ class CaptionActions:
         """
         source, ranges = self._request()
         style = self._styles.current(source.id) or ClipStyle()
+        if not self._service.is_writing and self._from_transcript(source, ranges):
+            return self._view(source, ranges)
         session = empty_session(source, ranges, self._next_revision())
         chosen = style.captions
         self._service.start(replace(session, language=chosen.language, quality=chosen.quality))
@@ -149,7 +177,7 @@ class CaptionActions:
             captions = usable_captions(session, source, ranges)
             if session is None or captions is None:
                 raise CaptionError(CaptionErrorCode.OUTDATED)
-            clip_ms = ranges[clip_number - 1].length * 1000
+            clip_ms = ranges[clip_number - 1].length_ms
             lines = apply_edit(captions.lines_of(clip_number), index, text, start_ms, clip_ms)
             self._captions.save(
                 replace(
@@ -159,6 +187,38 @@ class CaptionActions:
                 )
             )
         return self._view(source, ranges)
+
+    def _from_transcript(self, source: Source, ranges: list[ClipRange]) -> bool:
+        """Captions of found moments are cut from the video's saved transcript, ready to edit.
+
+        Returns False when the clips are no moments, captions are being written, the person types
+        their own, or there is no transcript in the chosen language.
+        """
+        settings = self._settings.current()
+        if settings is None or settings.split_mode is not SplitMode.MOMENTS:
+            return False
+        chosen = (self._styles.current(source.id) or ClipStyle()).captions
+        stored = self._captions.current()
+        writing = stored is not None and stored.status.is_active
+        if writing or chosen.source is not CaptionSource.AUTO:
+            return False
+        words = self._words.words(video_key(source), chosen.language.code)
+        if words is None:
+            return False
+        session = empty_session(source, ranges, self._next_revision())
+        captions = session.captions
+        for number, clip in enumerate(ranges, start=1):
+            captions = captions.with_lines(number, segment(words_of(words, clip)))
+        self._captions.save(
+            replace(
+                session,
+                captions=captions,
+                status=CaptionStatus.DONE,
+                language=chosen.language,
+                quality=chosen.quality,
+            )
+        )
+        return True
 
     def _request(self) -> tuple[Source, list[ClipRange]]:
         """The current video and the clips chosen for it.
@@ -189,7 +249,7 @@ class CaptionActions:
         clips: tuple[ClipLines, ...] = ()
         if captions is not None:
             clips = tuple(
-                ClipLines(number, clip.length * 1000, captions.lines_of(number))
+                ClipLines(number, clip.length_ms, captions.lines_of(number))
                 for number, clip in enumerate(ranges, start=1)
             )
         return CaptionsView(

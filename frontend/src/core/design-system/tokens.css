@@ -52,6 +52,15 @@
   --color-info: light-dark(#4338ca, #a5b4fc);
   --color-info-soft: light-dark(#e0e7ff, #2a2d4d);
 
+  /* One color per kind of found moment, for the text and icon of its tag */
+  --color-category-funny: light-dark(#92400e, #fcd34d);
+  --color-category-angry: light-dark(#b91c1c, #fca5a5);
+  --color-category-emotional: light-dark(#9d174d, #f9a8d4);
+  --color-category-story: light-dark(#1d4ed8, #93c5fd);
+  --color-category-opinion: light-dark(#6d28d9, #c4b5fd);
+  --color-category-tip: light-dark(#166534, #86efac);
+  --color-category-surprising: light-dark(#115e59, #5eead4);
+
   /* Spacing scale */
   --space-1: 0.25rem;
   --space-2: 0.5rem;

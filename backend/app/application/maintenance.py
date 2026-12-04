@@ -56,6 +56,8 @@ def temporary_paths(folders: JobFolders) -> list[Path]:
     unfinished_cache = [path for path in _files_in(folders.cache) if not _is_kept_download(path)]
     return [
         *_files_in(folders.temp),
+        # Only what a stopped search left: clearing is refused while one runs.
+        *_files_in(folders.moments),
         *_files_in(folders.output, PART_CLIP_PATTERN),
         *unfinished_cache,
         *_files_in(folders.thumbnails),

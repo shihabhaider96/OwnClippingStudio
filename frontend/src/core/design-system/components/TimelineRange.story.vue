@@ -14,6 +14,23 @@ const end = ref(390)
         ><TimelineRange v-model:start="start" v-model:end="end" label="Clip range" :duration="3600"
       /></ThemePair>
     </Variant>
+    <Variant title="Own texts (places between sentences)">
+      <ThemePair>
+        <TimelineRange
+          label="Sentences"
+          :duration="8"
+          :start="2"
+          :end="5"
+          :describe="
+            (from: number, to: number) => ({
+              start: `#${from + 1}`,
+              end: `#${to}`,
+              length: `${to - from}`,
+            })
+          "
+        />
+      </ThemePair>
+    </Variant>
     <Variant title="Disabled">
       <ThemePair
         ><TimelineRange

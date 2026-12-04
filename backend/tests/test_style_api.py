@@ -42,6 +42,8 @@ def style_body(source_id: str, **changes: Any) -> dict[str, Any]:
         "intro_text": "Look",
         "outro_text": "",
         "captions": NO_CAPTIONS,
+        "ai_hook": True,
+        "cold_open": False,
         **changes,
     }
 

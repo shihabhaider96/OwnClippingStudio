@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
+from app.api.clip_settings import MomentRepoDep
 from app.api.schemas import (
     AppSettingsModel,
     CurrentJobResponse,
@@ -117,6 +118,7 @@ def start_job(
     runtime: RuntimeDep,
     styles: StyleRepoDep,
     captions: CaptionRepoDep,
+    moments: MomentRepoDep,
     body: StartJobBody | None = None,
 ) -> JobResponse:
     """Start making the clips of the current video with the saved settings, style and captions."""
@@ -133,6 +135,7 @@ def start_job(
         styles,
         captions,
         runtime.captions,
+        moments,
     ).execute(body.source_id if body else None)
     return JobResponse.from_domain(job, str(runtime.folders.output))
 

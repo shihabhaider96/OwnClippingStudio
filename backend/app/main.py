@@ -8,7 +8,17 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
-from app.api import captions, clip_settings, health, jobs, maintenance, source, storage, style
+from app.api import (
+    captions,
+    clip_settings,
+    health,
+    jobs,
+    maintenance,
+    moments,
+    source,
+    storage,
+    style,
+)
 from app.application.clip_settings_use_cases import PreviewError
 from app.application.job_use_cases import ResumeJobs
 from app.application.maintenance import RemoveStaleFiles
@@ -17,6 +27,7 @@ from app.domain.caption_job import CaptionError
 from app.domain.clip_settings import SettingsError
 from app.domain.clip_style import StyleError
 from app.domain.job import JobError
+from app.domain.moment_job import MomentError
 from app.domain.source import SourceError
 from app.domain.storage import StorageError
 from app.infrastructure import database
@@ -54,10 +65,12 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
         engine.worker.start()
         # After the clean-up of `ResumeJobs`, which empties the temp folder.
         engine.captions.resume()
+        engine.moments.resume()
         yield
         # The worker first: a job waiting behind a preview must not start while closing.
         engine.worker.stop()
         engine.captions.stop()
+        engine.moments.stop()
         engine.previews.stop()
         engine.storage.stop()
 
@@ -71,6 +84,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
     app.add_exception_handler(StyleError, style.style_error_response)
     app.add_exception_handler(CaptionError, captions.caption_error_response)
     app.add_exception_handler(StorageError, storage.storage_error_response)
+    app.add_exception_handler(MomentError, moments.moment_error_response)
     app.include_router(health.router, prefix="/api")
     app.include_router(source.router, prefix="/api")
     app.include_router(maintenance.router, prefix="/api")
@@ -82,6 +96,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
     app.include_router(style.router, prefix="/api")
     app.include_router(captions.router, prefix="/api")
     app.include_router(storage.router, prefix="/api")
+    app.include_router(moments.router, prefix="/api")
     return app
 
 

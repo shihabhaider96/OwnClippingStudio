@@ -2,8 +2,10 @@
 
 A separate process runs below normal priority like FFmpeg, can be cancelled at any moment, and
 gives the memory of the model (also on the graphics card) back when it ends. It loads the model
-once, then reads one request per line from its input (`{"audio": "<path>"}`) and prints progress,
-words and a "done" line that `whisper_transcriber.py` reads. It ends when its input is closed.
+once, then reads one request per line from its input and prints answer lines that
+`whisper_transcriber.py` reads, ending with a "done" line: `{"audio": "<path>"}` (optionally with
+`"language"`) prints progress and words, `{"detect": "<path>"}` prints the likeliest languages.
+It ends when its input is closed.
 """
 
 from __future__ import annotations
@@ -25,7 +27,10 @@ if TYPE_CHECKING:
 
 PROGRESS_PREFIX = "[progress] "
 WORD_PREFIX = "[word] "
+LANGUAGE_PREFIX = "[language] "
 DONE_LINE = "[done]"
+# How many of the likeliest languages a detection reports.
+_LANGUAGES_REPORTED = 5
 _BEAM_SIZE = 5
 _SAMPLE_RATE = 16_000
 _FULL_SCALE = 32_768.0
@@ -65,6 +70,14 @@ def transcribe(model: WhisperModel, audio: Path, language: str | None) -> None:
     print(DONE_LINE, flush=True)
 
 
+def detect(model: WhisperModel, audio: Path) -> None:
+    """Print the likeliest languages of one short sound file."""
+    _, _, probabilities = model.detect_language(read_samples(audio))
+    likeliest = dict(probabilities[:_LANGUAGES_REPORTED])
+    print(LANGUAGE_PREFIX + json.dumps(likeliest), flush=True)
+    print(DONE_LINE, flush=True)
+
+
 def main(arguments: list[str] | None = None) -> int:
     """Load the model, then answer requests until the input is closed."""
     parser = argparse.ArgumentParser()
@@ -87,8 +100,14 @@ def main(arguments: list[str] | None = None) -> int:
         local_files_only=True,
     )
     for line in sys.stdin:
-        if line.strip():
-            transcribe(model, Path(json.loads(line)["audio"]), options.language)
+        if not line.strip():
+            continue
+        request = json.loads(line)
+        if "detect" in request:
+            detect(model, Path(request["detect"]))
+        else:
+            language = request.get("language", options.language)
+            transcribe(model, Path(request["audio"]), language)
     return 0
 
 
