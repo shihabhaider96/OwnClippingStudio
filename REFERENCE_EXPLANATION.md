@@ -2,6 +2,204 @@
 
 Task reports, newest first.
 
+## Task 8: captions on the Style step  (2026-12-04)
+
+### Summary
+Captions work like in the Android app: pick a style, press "Write captions" (or "I will type them"), check and
+edit the lines per clip, then "Create N clips" burns the stored lines in. The export never transcribes again.
+Checks: backend ruff, ruff format, mypy and pytest (959) pass; frontend lint, type-check, test (424), build and
+`story:build` pass.
+
+**Speed on this PC** (4 cores, faster-whisper `base` int8, 3 threads, below normal priority):
+
+| What | Time |
+|---|---|
+| First use: model download (about 148 MB) | 98 s on this connection |
+| 90 s of clips (3 x 30 s, 56 s of it speech), local file | 15.1 s, about 6x faster than real time |
+| One 30 s clip, including loading the model | 6.3 s |
+| One 15 s clip of a YouTube link (audio-only download, then writing) | 8.6-11.6 s |
+| Export of 3 x 30 s clips with captions (1080x1920, fit with blur) | 43 s |
+
+The speech in the local test was synthetic (FFmpeg `flite`), written almost word for word; real recordings with
+noise or music will be less exact. Urdu and Hindi **recognition** quality was not measured (no real recording);
+`base` is noticeably weaker there than in English. Urdu and Hindi **drawing** was tested with typed lines.
+
+**Real run** on a separate test backend (port 8765, temporary data and output folders, deleted afterwards; the
+developer's app and folders were not touched): model download with progress, writing, Cancel (no process or file
+left), Ctrl+Break during clip 2 and restart (it continued with clip 2), editing a line, caption preview, export
+with `.srt`, audio-only captions from a public YouTube link, typed Urdu and Hindi captions in an export, and the
+screens in a real browser (light and dark, no console errors).
+
+The real run found two bugs that all fake-based tests had missed; both are fixed:
+1. Every transcription failed: current PyAV no longer accepts an argument faster-whisper 1.2.1 passes. The
+   worker now reads FFmpeg's 16 kHz WAV itself and hands faster-whisper the samples.
+2. Ctrl+C / Ctrl+Break on the app's window also killed `ffprobe`, so a job could end as "failed" instead of
+   resuming. `ffprobe` now runs with its own hidden console, like FFmpeg already did.
+
+### What was implemented
+- **Speech to text**: faster-whisper `base`, int8, CPU, word timestamps, silence skipped, in its own process
+  below normal priority (cancel = kill). Language: Auto detect (default), English, Urdu, Hindi, Arabic, Spanish,
+  French, German, Turkish.
+- **Model download** once into `data/models`, pinned to one revision, size and SHA-256 checked, with progress,
+  cancel and a clear message before and during it.
+- **Caption job**: own thread, shares the one heavy slot with exports and previews, takes only the sound of each
+  clip (`yt-dlp --download-sections`, audio only, 3 s padding; a local file or kept download is read in place),
+  saves lines clip by clip, resumes after a restart, SSE progress (max 2/s).
+- **Rules ported from Android** with their test cases: `CaptionSegmenter`, `CaptionEditing`, `CaptionLayout`,
+  the fingerprint/staleness rule of `Captions`, `SrtWriter`.
+- **Styles**: None, Classic, Bold pop (1-3 words), Word highlight (karaoke), Boxed; position Bottom/Middle, size
+  S/M/L, highlight Yellow/Green/Pink/Brand. One ASS file per clip, burned in by FFmpeg's `ass` filter
+  (`shaping=complex`) in the same encode as the templates, with the bundled fonts. Captions stay in the safe area,
+  are drawn only on the clip itself (never on title or end cards) and move to the bottom while hook text shows.
+- **`.srt`** next to each clip when switched on, shifted by the intro card; deleted with the clip.
+- **Staleness**: captions remember the video and the clip ranges; changed clips mark them outdated, they are
+  never burned in then, and the screen asks to write them again.
+- **UI**: captions card on the Style step, progress with Stop (confirmed), editor dialog (clip chips, lines, add,
+  fix, move, delete), "No captions yet" question on Create, caption preview, Create disabled while writing.
+- **Right to left**: every text field has `dir="auto"`, and so do caption lines in the editor. In the ASS file
+  Urdu rows get a right-to-left mark and the Urdu font; Hindi uses the Devanagari font.
+
+### Files created
+Backend: `app/domain/{captions,caption_settings,caption_segmenter,caption_editing,caption_layout,caption_preview,
+caption_pictures,caption_job,srt}.py`, `app/application/{caption_ports,caption_service,caption_use_cases}.py`,
+`app/infrastructure/{ass_subtitles,caption_repository,ffmpeg_audio,whisper_model,whisper_transcriber,
+whisper_worker}.py`, `app/infrastructure/migrations/0006_captions.sql`, `app/api/captions.py`,
+`tests/{test_caption_rules,test_ass_subtitles,test_captions_api,test_whisper,test_ffmpeg_captions_real,
+test_media_probe}.py`.
+Frontend: `core/api/captionClient.ts` (+test), `features/captions/` (store, choices, fixtures, store test;
+`CaptionSection`, `CaptionStatusPanel`, `CaptionEditorDialog`, `CaptionEditorPanel`, `CaptionLineItem` with
+stories and tests), `core/design-system/components/TextField.test.ts`.
+
+### Files changed
+Backend: `domain/{clip_style,job,style_preview}.py`, `application/{job_ports,clip_pipeline,job_use_cases,
+result_use_cases,style_preview,style_use_cases}.py`, `infrastructure/{style_repository,job_repository,
+ytdlp_download,ffmpeg_style,ffmpeg_render,media_probe}.py`, `api/{schemas,jobs,style}.py`, `runtime.py`,
+`main.py`, `requirements.txt` (`faster-whisper==1.2.1`), `pyproject.toml`, tests.
+Frontend: `core/api/styleClient.ts`, `features/style/*` (store, view, preview panel, templates, tests, story),
+`features/results/jobStore.ts`, `TextField.vue` (+story), `locales/en.json`. Root: `LICENSES.md`, `CLAUDE.md`,
+this file.
+
+### Design decisions
+- The caption *choices* are part of the saved style; the *lines* are their own record, owned by the backend. A job
+  gets a copy of the lines when it starts, so editing later never changes a running export.
+- libass sizes fonts differently from `drawtext`; each font's own metrics convert the size, and a test compares
+  the drawn width with the HarfBuzz measurement for Latin, Urdu and Hindi.
+- libass shapes and orders right-to-left text itself, so none of the `drawtext` workarounds are used. The
+  direction comes from the first letter of the whole line (the same rule as `dir="auto"`), also for Bold pop's
+  small groups.
+- A separate process for speech to text: it can be stopped at once, runs below normal priority and frees the
+  model's memory.
+- Starting an export while captions of the same video are being written is refused (the clips would miss them).
+
+### How to test (step by step on the PC)
+1. `scripts/start.ps1` (it installs `faster-whisper`).
+2. Choose a short video with speech, set 2 clips, "Next: Add a style".
+3. In Captions pick "Word highlight", then "Write captions". The first time, watch the model download.
+4. When the lines are ready, "Edit captions": fix a word, save, "Done". The preview shows your text.
+5. Turn on "Also save a subtitle file", "Create 2 clips". Play a clip; open the folder and check the `.srt`.
+6. Go back to Clips, change the length: the Style step says the captions are outdated.
+7. "I will type them": add an Urdu line. It types right to left, and the preview shows it joined and in order.
+8. Start writing again and close the app window; start it again and open Style: writing continues.
+
+### Known issues / limitations
+- An Urdu line that begins with an English word is laid out left to right (first-letter rule). Start it with an
+  Urdu word. A text mixing Urdu and Hindi uses one of the two fonts.
+- Moving a line (as in Android) does not push its neighbours; if two overlap, the screen switches to the later one
+  when it starts, and the `.srt` holds both times.
+- The editor shows start times in whole seconds; a time you do not change keeps its exact milliseconds.
+- The model is loaded once per clip (a few seconds each).
+- While captions are being written, previews and exports wait for the heavy slot.
+
+### Suggested commit message
+```
+feat: captions with on-device speech to text, editor, five styles, .srt and right-to-left text
+
+Also fix: ffprobe no longer dies on Ctrl+C, so jobs resume after the app closes.
+```
+
+## Fix: resume after closing the app, Urdu and Hindi text  (2026-12-03)
+
+### Summary
+(1) Closing the backend during a job no longer cancels it: the job stays queued and continues at the next start;
+finished clips are skipped and half files are deleted. Only the Cancel button sets "cancelled". (2) Hook text
+and cards now draw Urdu and Hindi with their own fonts, shaped and in the right order. Checks: backend ruff,
+ruff format, mypy and pytest (533) pass; frontend lint, type-check, test (394) and build pass (no frontend code
+changed). Real run on a separate test backend (port 8765, temporary data and output folders, deleted
+afterwards; port 8000 was not in use and not touched), 3 styled 30 s clips from a generated local video with
+Urdu/Hindi texts and a progress stream open:
+- **Ctrl+Break during clip 2**: the server was gone after 2.4 s, the job was `queued` (clips done / queued /
+  queued), no `.part` or temp files. After the restart all 3 clips were done, clip 1 was not made again and
+  every file decoded cleanly.
+- **Hard kill of the process tree during clip 2** (a crash): the half files stayed, were deleted at the next
+  start, and the job finished the same way.
+- **Cancel button**, then restart: the job stayed `cancelled`.
+
+### What was implemented
+- **Stop reasons**: `CancelToken.interrupt()` (app closing) is separate from `cancel()` (the person); the first
+  one counts. On an interrupt `JobRunner` puts the job and the running clip back to `queued`. A step that breaks
+  while being stopped is not recorded as failed.
+- **Worker shutdown**: `JobWorker.stop` interrupts, does not start waiting jobs, and is stopped before the
+  preview service (so a job waiting behind a preview cannot start while closing).
+- **Open progress streams**: Uvicorn waited for them before shutting down, so the job simply went on. It now
+  closes them after 2 s (`timeout_graceful_shutdown`). Uvicorn logs one "Cancel 1 running task(s)" line then.
+- **Child programs**: stopping yt-dlp now kills its whole process tree, including the FFmpeg it starts.
+- **Half downloads**: pieces of an interrupted kept download (`<key>.f137.mp4`, `<key>.temp.mp4`, `.part-Frag`)
+  could be taken for the finished video. Only exactly `<key>.<extension>` counts now; the rest is deleted at
+  startup.
+- **Fonts**: Noto Naskh Arabic Bold (Urdu) and Noto Sans Devanagari Bold (Hindi), both OFL and both with Latin
+  letters; license texts in `LICENSES.md` and next to the fonts. The script of each text picks the font; Latin
+  text keeps Anton, Poppins and Bebas Neue.
+- **FFmpeg check** (9.1 gyan.dev full build): it is built with `--enable-libharfbuzz` and `--enable-libfribidi`,
+  and `drawtext` shapes by default. Three limits were found by rendering, and handled:
+  1. Noto Nastaliq Urdu comes out as boxes in `drawtext`, so Naskh is used.
+  2. `drawtext` always orders a line left to right, so every line of a right-to-left text is wrapped in a Unicode
+     right-to-left embedding.
+  3. `drawtext` shapes a whole line by its first letter, so a Hindi line starting with a Latin word is drawn as
+     two pieces side by side.
+- **Measuring**: Pillow (without libraqm) measured Urdu and Hindi 20-40% too wide. Their widths now come from
+  HarfBuzz (`uharfbuzz`, Apache-2.0, pinned) with the same font file; tests compare them with the drawn width
+  (within 4%). Long words are never split inside a letter cluster.
+
+### Files created
+`backend/app/domain/text_script.py`; `backend/app/assets/fonts/{noto_naskh_arabic_bold.ttf,
+noto_sans_devanagari_bold.ttf,notonaskharabic_OFL.txt,notosansdevanagari_OFL.txt}`;
+`backend/tests/{test_text_script,test_ffmpeg_scripts_real,test_process}.py`.
+
+### Files changed
+`backend/app/application/{job_ports,job_runner,job_worker}.py`, `app/domain/{download_plan,style_layout}.py`,
+`app/infrastructure/{process,ytdlp_download,ffmpeg_style,ffmpeg_render,font_metrics}.py` (`PillowFontMetrics`
+is now `BundledFontMetrics`), `app/main.py`, `requirements.txt`, `pyproject.toml`,
+`tests/{job_fakes,test_job_runner,test_style_layout}.py`. Root: `LICENSES.md`, `CLAUDE.md`, this file.
+
+### Design decisions
+- An interrupt reuses the cancel path (same process killing and cleanup); only what is written to the database
+  differs.
+- Direction follows the Unicode rule (the first letter of the text), as browsers do with automatic direction.
+- The "not empty boxes" test renders the same Urdu and Hindi hook once with the right font and once with Anton
+  and requires them to differ clearly; another test asserts that HarfBuzz finds a glyph for every character.
+
+### How to test (step by step on the PC)
+1. Close the running app and start `scripts\start.ps1` again (it installs `uharfbuzz` by itself).
+2. Start a few clips; while clip 2 is being made press Ctrl+C in the script window. Start the script again:
+   Results continues, clip 1 is not made again.
+3. Start another job and press Cancel on Results; restart: it stays cancelled.
+4. On Style pick "Hook text" and type an Urdu sentence, then a Hindi one; check the preview. Try "Title card" and
+   "Part 2 teaser" with them too.
+
+### Known issues / limitations
+- One text with both Urdu and Hindi gets only one font (the script with more characters); the other shows boxes.
+- Urdu is drawn in Naskh, not Nastaliq.
+- A text that starts with an English word is laid out left to right, even if the rest is Urdu; start it with an
+  Urdu word.
+- The text fields on the Style screen do not switch to right-to-left while typing; only the video is affected by
+  the new rules.
+- No emoji, and other scripts (for example Chinese or Bengali) still have no font.
+- Killing only the Python process (not its tree) in Task Manager was not tested; its FFmpeg might keep running.
+- Stopping a link download mid way was tested with a stand-in process tree, not with a real link.
+
+### Suggested commit message
+`fix: resume jobs after closing the app, draw Urdu and Hindi text with their own fonts`
+
 ## Task 7: Style step (intro and outro templates with preview)  (2026-12-03)
 
 ### Summary

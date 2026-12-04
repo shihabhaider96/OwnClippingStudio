@@ -1,9 +1,9 @@
-"""The steps one clip goes through. Captions will plug in later.
+"""The steps one clip goes through.
 
 A step is any object with a `step` name, an `applies` check and a `run`. `ClipPipeline` runs the
-applicable steps in order. The intro/outro style is not a step of its own: `RenderClip` hands it
-to FFmpeg, so a styled clip is encoded only once. Captions add their step before `RenderClip`
-(to prepare the words) and pass them on the same way.
+applicable steps in order. The style and the captions are not steps of their own: `RenderClip`
+hands them to FFmpeg, so a styled clip is encoded only once. Nothing is transcribed here: the job
+carries the lines the person saw in the caption editor.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ from app.domain.crop_path import CropPath, plan_crop_path
 from app.domain.download_plan import padded_range
 from app.domain.job import ClipJob, Job, JobStep
 from app.domain.part_numbering import PartNumbering
+from app.domain.srt import write_srt
+from app.domain.style_timeline import StyleTimeline
 from app.domain.vertical_framing import crop_window_fraction, position_to_offset
 
 
@@ -179,11 +181,37 @@ class RenderClip:
             numbering=PartNumbering.of(context.clip.position, len(context.job.clips)),
             has_audio=context.has_audio,
             frame_rate=context.frame_rate,
+            captions=context.clip.captions if context.job.style.captions.is_on else (),
         )
         self._renderer.render(request, progress, cancel)
         os.replace(part, final)
         context.output_path = final
+        _save_subtitles(request, final)
         progress(1.0)
+
+
+def subtitle_path(clip: Path) -> Path:
+    """The subtitle file that belongs to a clip: the same name with `.srt`."""
+    return clip.with_suffix(".srt")
+
+
+def _save_subtitles(request: RenderRequest, clip: Path) -> None:
+    """Write the `.srt` next to the clip when the person asked for one and the clip has lines.
+
+    Times are shifted by an intro card, so the file matches the saved video.
+
+    Raises:
+        StepFailedError: `subtitle_failed` when the file cannot be written.
+    """
+    if not request.style.captions.save_subtitle_file or not request.captions:
+        return
+    timeline = StyleTimeline.of(request.style, round(request.length * 1000))
+    try:
+        subtitle_path(clip).write_text(
+            write_srt(request.captions, timeline.intro_card_ms), encoding="utf-8"
+        )
+    except OSError as error:
+        raise StepFailedError("subtitle_failed", str(error)) from error
 
 
 def unique_path(folder: Path, name: str) -> Path:

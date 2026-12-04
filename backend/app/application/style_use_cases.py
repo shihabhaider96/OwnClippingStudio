@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from app.application.caption_ports import CaptionRepository
+from app.application.caption_use_cases import usable_captions
 from app.application.preview_ports import ClipSettingsRepository
 from app.application.source_ports import SourceRepository
 from app.application.style_ports import StyleRepository
@@ -66,13 +68,15 @@ class StartStylePreview:
         sources: SourceRepository,
         settings: ClipSettingsRepository,
         previews: StylePreviewService,
+        captions: CaptionRepository,
     ) -> None:
         """Wire the stores and the preview renderer."""
         self._sources = sources
         self._settings = settings
         self._previews = previews
+        self._captions = captions
 
-    def execute(self, style: ClipStyle, part: PreviewPart) -> PreviewState:
+    def execute(self, style: ClipStyle, part: PreviewPart, sample_text: str = "") -> PreviewState:
         """Check the request and queue it; the render itself runs on the preview thread.
 
         Raises:
@@ -88,4 +92,8 @@ class StartStylePreview:
         clips = clips_of(settings, whole_seconds(source.duration_seconds or 0))
         if not clips:
             raise StyleError(StyleErrorCode.NO_SETTINGS, "There are no clips.")
-        return self._previews.start(PreviewRequest(source, settings, style, part, clips))
+        words = usable_captions(self._captions.current(), source, clips)
+        lines = words.lines_of(1) if words else ()
+        return self._previews.start(
+            PreviewRequest(source, settings, style, part, clips, lines, sample_text)
+        )

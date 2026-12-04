@@ -18,7 +18,7 @@ from app.application.job_ports import (
     StepFailedError,
 )
 from app.domain.clip_settings import OutputMode
-from app.domain.download_plan import DownloadMode, cache_key
+from app.domain.download_plan import DownloadMode, cache_key, is_finished_download
 from app.domain.job import (
     ClipJob,
     ClipStatus,
@@ -33,30 +33,32 @@ from app.domain.job import (
 
 logger = logging.getLogger(__name__)
 
-_PARTIAL_SUFFIXES = (".part", ".ytdl", ".temp")
-
 
 def find_cached(cache_dir: Path, key: str) -> Path | None:
     """The kept full download of a video, if there is one (partial files do not count)."""
     if not cache_dir.is_dir():
         return None
     for path in sorted(cache_dir.glob(f"{key}.*")):
-        if path.suffix not in _PARTIAL_SUFFIXES and path.is_file():
+        if is_finished_download(path.name, key) and path.is_file():
             return path
     return None
 
 
 def cleanup_leftovers(folders: JobFolders) -> None:
-    """Delete what a crash may have left: the temp folder and half-written `.part` files.
+    """Delete what a crash may have left: the temp folder, half clips and half downloads.
 
     Finished clips and the kept downloads are never touched.
     """
     if folders.temp.is_dir():
         for path in folders.temp.iterdir():
             _delete(path)
-    for folder in (folders.output, folders.cache):
-        if folder.is_dir():
-            for path in folder.glob("*.part"):
+    if folders.output.is_dir():
+        for path in folders.output.glob("*.part"):
+            _delete(path)
+    if folders.cache.is_dir():
+        for path in folders.cache.iterdir():
+            # A cache key has no dot, so a finished download is named exactly `<key>.<extension>`.
+            if not is_finished_download(path.name, path.name.split(".", 1)[0]):
                 _delete(path)
 
 
@@ -103,7 +105,11 @@ class JobRunner:
         self._publisher = publisher
 
     def run(self, job_id: str, cancel: CancelToken) -> None:
-        """Run the job until it is done, failed or cancelled; finished clips are skipped."""
+        """Run the job until it is done, failed or cancelled; finished clips are skipped.
+
+        When the app closes (`cancel.interrupted`) the job stays queued and continues at the next
+        start.
+        """
         job = self._jobs.get(job_id)
         if job is None or not job.status.is_active:
             return
@@ -118,13 +124,19 @@ class JobRunner:
                 self._run_clip(state, clip, full_media)
             self._finish(state)
         except Cancelled:
-            self._cancel(state)
+            self._stopped(state)
         except StepFailedError as error:
-            logger.warning("Job %s failed while preparing: %s", job.id, error.detail)
-            self._fail_all(state, error)
+            if cancel.cancelled:
+                self._stopped(state)
+            else:
+                logger.warning("Job %s failed while preparing: %s", job.id, error.detail)
+                self._fail_all(state, error)
         except Exception as error:
-            logger.exception("Job %s crashed", job.id)
-            self._fail_all(state, StepFailedError("unexpected", str(error)))
+            if cancel.cancelled:
+                self._stopped(state)
+            else:
+                logger.exception("Job %s crashed", job.id)
+                self._fail_all(state, StepFailedError("unexpected", str(error)))
         finally:
             # An up-front download that is not kept lives in the temp folder: removed here too.
             cleanup_job_temp(self._folders, job.id)
@@ -184,14 +196,15 @@ class JobRunner:
             state.finished += 1
             self._jobs.save_clip(clip)
             self._emit(state, clip, None, None, force=True)
+        except Cancelled:
+            raise
         except StepFailedError as error:
+            # A step that broke because it was being stopped has not failed.
+            state.cancel.raise_if_cancelled()
             logger.warning("Clip %s failed: %s %s", clip.position, error.code, error.detail)
             self._mark_failed(state, clip, error)
-        except Cancelled:
-            for path in context.temp_files:
-                _delete(path)
-            raise
         except Exception as error:
+            state.cancel.raise_if_cancelled()
             logger.exception("Clip %s crashed", clip.position)
             self._mark_failed(state, clip, StepFailedError("unexpected", str(error)))
         finally:
@@ -222,6 +235,27 @@ class JobRunner:
         status = JobStatus.DONE if any_done else JobStatus.FAILED
         self._set_job(job, status, None, None if any_done else "all_clips_failed")
         self._emit(state, None, None, None, force=True)
+
+    def _stopped(self, state: _RunState) -> None:
+        """The job was stopped: either by the person (final) or by the app closing (resumable)."""
+        if state.cancel.interrupted:
+            self._suspend(state)
+        else:
+            self._cancel(state)
+
+    def _suspend(self, state: _RunState) -> None:
+        """Put the job back in the queue; the clip in progress starts again next time.
+
+        Nothing is published: the listeners are going away with the app.
+        """
+        job = state.job
+        for clip in job.clips:
+            if clip.status is ClipStatus.RUNNING:
+                clip.status = ClipStatus.QUEUED
+                clip.progress = 0.0
+                clip.step = None
+                self._jobs.save_clip(clip)
+        self._set_job(job, JobStatus.QUEUED, None, None)
 
     def _cancel(self, state: _RunState) -> None:
         """Stop: unfinished clips become cancelled, finished ones are kept."""

@@ -4,11 +4,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.application.caption_use_cases import CaptionsView
 from app.application.job_use_cases import snapshot_event
 from app.application.result_use_cases import file_size
 from app.application.style_preview import PreviewState
+from app.domain.caption_settings import (
+    CaptionHighlight,
+    CaptionLanguage,
+    CaptionPosition,
+    CaptionSettings,
+    CaptionSize,
+    CaptionSource,
+    CaptionTemplate,
+)
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode, SplitMode
 from app.domain.clip_style import ClipStyle, PreviewPart
 from app.domain.job import ClipJob, ClipStatus, Job, ProgressEvent
@@ -194,6 +204,43 @@ class CurrentClipSettingsResponse(BaseModel):
     settings: ClipSettingsModel | None
 
 
+class CaptionSettingsModel(BaseModel):
+    """The caption choices as sent by and returned to the frontend."""
+
+    template: CaptionTemplate = CaptionTemplate.NONE
+    position: CaptionPosition = CaptionPosition.BOTTOM
+    size: CaptionSize = CaptionSize.MEDIUM
+    highlight: CaptionHighlight = CaptionHighlight.YELLOW
+    source: CaptionSource = CaptionSource.AUTO
+    language: CaptionLanguage = CaptionLanguage.AUTO
+    save_subtitle_file: bool = False
+
+    def to_domain(self) -> CaptionSettings:
+        """Convert into the domain object."""
+        return CaptionSettings(
+            template=self.template,
+            position=self.position,
+            size=self.size,
+            highlight=self.highlight,
+            source=self.source,
+            language=self.language,
+            save_subtitle_file=self.save_subtitle_file,
+        )
+
+    @classmethod
+    def from_domain(cls, settings: CaptionSettings) -> CaptionSettingsModel:
+        """Convert the domain object into its API shape."""
+        return cls(
+            template=settings.template,
+            position=settings.position,
+            size=settings.size,
+            highlight=settings.highlight,
+            source=settings.source,
+            language=settings.language,
+            save_subtitle_file=settings.save_subtitle_file,
+        )
+
+
 class StyleModel(BaseModel):
     """The style as sent by and returned to the frontend; blank text means the default."""
 
@@ -202,10 +249,13 @@ class StyleModel(BaseModel):
     outro: OutroTemplate
     intro_text: str
     outro_text: str
+    captions: CaptionSettingsModel = Field(default_factory=CaptionSettingsModel)
 
     def to_domain(self) -> ClipStyle:
         """Convert into the domain object (validation happens in the use case)."""
-        return ClipStyle(self.intro, self.outro, self.intro_text, self.outro_text)
+        return ClipStyle(
+            self.intro, self.outro, self.intro_text, self.outro_text, self.captions.to_domain()
+        )
 
     @classmethod
     def from_domain(cls, source_id: str, style: ClipStyle) -> StyleModel:
@@ -216,6 +266,7 @@ class StyleModel(BaseModel):
             outro=style.outro,
             intro_text=style.intro_text,
             outro_text=style.outro_text,
+            captions=CaptionSettingsModel.from_domain(style.captions),
         )
 
 
@@ -230,6 +281,8 @@ class PreviewBody(BaseModel):
 
     part: PreviewPart
     style: StyleModel
+    # Shown as captions while the clip has none yet; the words come from the interface texts.
+    sample_text: str = Field(default="", max_length=80)
 
 
 class PreviewResponse(BaseModel):
@@ -354,3 +407,81 @@ class StorageResponse(BaseModel):
     today_bytes: int
     today_clips: int
     output_dir: str
+
+
+class CaptionLineModel(BaseModel):
+    """One caption line; times are milliseconds from the start of its clip."""
+
+    start_ms: int
+    end_ms: int
+    text: str
+
+
+class ClipCaptionsModel(BaseModel):
+    """One current clip and its caption lines."""
+
+    clip_number: int
+    length_ms: int
+    lines: list[CaptionLineModel]
+
+
+class CaptionProgressModel(BaseModel):
+    """How far the running caption job is."""
+
+    stage: str
+    clip_number: int
+    clip_count: int
+    percent: float
+
+
+class CaptionsResponse(BaseModel):
+    """The captions of the current video (also the payload of their event stream)."""
+
+    status: str
+    error: str | None
+    progress: CaptionProgressModel | None
+    revision: int
+    exists: bool
+    outdated: bool
+    model_ready: bool
+    clips: list[ClipCaptionsModel]
+
+    @classmethod
+    def from_domain(cls, view: CaptionsView) -> CaptionsResponse:
+        """Convert the application object into its API shape."""
+        progress = view.progress
+        return cls(
+            status=view.status.value,
+            error=view.error,
+            progress=None
+            if progress is None
+            else CaptionProgressModel(
+                stage=progress.stage.value,
+                clip_number=progress.clip_number,
+                clip_count=progress.clip_count,
+                percent=progress.percent,
+            ),
+            revision=view.revision,
+            exists=view.exists,
+            outdated=view.outdated,
+            model_ready=view.model_ready,
+            clips=[
+                ClipCaptionsModel(
+                    clip_number=clip.clip_number,
+                    length_ms=clip.length_ms,
+                    lines=[
+                        CaptionLineModel(start_ms=line.start_ms, end_ms=line.end_ms, text=line.text)
+                        for line in clip.lines
+                    ],
+                )
+                for clip in view.clips
+            ],
+        )
+
+
+class CaptionEditBody(BaseModel):
+    """One change of the caption editor: `index` is `null` for a new line, blank text deletes."""
+
+    index: int | None
+    text: str = Field(max_length=200)
+    start_ms: int

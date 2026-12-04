@@ -2,9 +2,11 @@ import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import * as captionClient from '@/core/api/captionClient'
 import * as clipClient from '@/core/api/clipSettingsClient'
 import * as client from '@/core/api/styleClient'
 import type { PreviewState } from '@/core/api/styleClient'
+import { noCaptions } from '@/features/captions/captionFixtures'
 import { useSourceStore } from '@/features/source/sourceStore'
 import { styleVideo } from './styleFixtures'
 import { PREVIEW_DELAY_MS, useStyleStore } from './styleStore'
@@ -22,6 +24,7 @@ async function openStore() {
   vi.spyOn(clipClient, 'saveClipSettings').mockImplementation(async (data) => data)
   vi.spyOn(client, 'saveStyle').mockImplementation(async (data) => data)
   vi.spyOn(client, 'cancelPreview').mockResolvedValue()
+  vi.spyOn(captionClient, 'fetchCaptions').mockResolvedValue(noCaptions)
   vi.spyOn(client, 'startPreview').mockImplementation(async () => ({
     id: `p${(counter += 1)}`,
     status: 'waiting',
@@ -40,7 +43,7 @@ async function openStore() {
   })
   useSourceStore().source = styleVideo
   const store = useStyleStore()
-  store.openPreview()
+  store.openPreview('Sample words')
   await flushPromises()
   return store
 }
@@ -54,10 +57,14 @@ async function settle(milliseconds = PREVIEW_DELAY_MS): Promise<void> {
 
 describe('templates', () => {
   it('shows the other part when the preferred one has no template', () => {
-    expect(partToShow('intro', 'none', 'fade_out')).toBe('outro')
-    expect(partToShow('outro', 'fade_in', 'none')).toBe('intro')
-    expect(partToShow('intro', 'none', 'none')).toBe('intro')
-    expect(partToShow('outro', 'fade_in', 'fade_out')).toBe('outro')
+    expect(partToShow('intro', 'none', 'fade_out', 'none')).toBe('outro')
+    expect(partToShow('outro', 'fade_in', 'none', 'none')).toBe('intro')
+    expect(partToShow('intro', 'none', 'none', 'none')).toBe('intro')
+    expect(partToShow('outro', 'fade_in', 'fade_out', 'none')).toBe('outro')
+    expect(partToShow('intro', 'none', 'none', 'boxed')).toBe('captions')
+    expect(partToShow('captions', 'fade_in', 'none', 'boxed')).toBe('captions')
+    expect(partToShow('captions', 'fade_in', 'none', 'none')).toBe('intro')
+    expect(partToShow('captions', 'none', 'none', 'none')).toBe('intro')
   })
 
   it('limits a text to 40 characters, counting emoji as one', () => {
@@ -88,6 +95,7 @@ describe('styleStore', () => {
       outro: 'part_teaser',
       introText: '',
       outroText: 'Soon',
+      captions: { ...captionClient.DEFAULT_CAPTION_SETTINGS },
     })
     const store = await openStore()
     await settle()
@@ -95,6 +103,7 @@ describe('styleStore', () => {
     expect(client.startPreview).toHaveBeenCalledWith(
       'outro',
       expect.objectContaining({ outro: 'part_teaser' }),
+      'Sample words',
     )
   })
 
@@ -173,6 +182,33 @@ describe('styleStore', () => {
     await nextTick()
     expect(client.cancelPreview).toHaveBeenCalledOnce()
     expect(store.previewPhase).toBe('idle')
+  })
+
+  it('previews the captions when their look changes, not when only the file switch does', async () => {
+    vi.spyOn(client, 'fetchStyle').mockResolvedValue(null)
+    const store = await openStore()
+    store.setCaptions({ template: 'classic' })
+    await settle()
+    expect(store.part).toBe('captions')
+    expect(client.startPreview).toHaveBeenLastCalledWith(
+      'captions',
+      expect.objectContaining({ captions: expect.objectContaining({ template: 'classic' }) }),
+      'Sample words',
+    )
+    store.setCaptions({ saveSubtitleFile: true })
+    await settle()
+    expect(client.startPreview).toHaveBeenCalledOnce()
+    store.setCaptions({ size: 'large' })
+    await settle()
+    expect(client.startPreview).toHaveBeenCalledTimes(2)
+    expect(client.saveStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        captions: expect.objectContaining({ size: 'large', saveSubtitleFile: true }),
+      }),
+    )
+    store.setCaptions({ template: 'none' })
+    await settle()
+    expect([store.part, store.previewSrc]).toEqual(['intro', null])
   })
 
   it('reports a style that could not be saved', async () => {

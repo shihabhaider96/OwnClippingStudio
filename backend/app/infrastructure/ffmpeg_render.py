@@ -16,8 +16,8 @@ from app.infrastructure.ffmpeg_commands import (
     build_video_filter,
     parse_progress_seconds,
 )
-from app.infrastructure.ffmpeg_style import build_styled_graph
-from app.infrastructure.font_metrics import PillowFontMetrics, font_path
+from app.infrastructure.ffmpeg_style import CAPTION_FILE, CAPTION_FONT_DIR, build_styled_graph
+from app.infrastructure.font_metrics import BundledFontMetrics, font_path
 from app.infrastructure.process import run_streaming
 
 logger = logging.getLogger(__name__)
@@ -31,7 +31,7 @@ class FfmpegClipRenderer:
     def __init__(self, scratch_dir: Path, metrics: FontMetrics | None = None) -> None:
         """Remember where filter and text files may be written (the temp folder)."""
         self._scratch_dir = scratch_dir
-        self._metrics = metrics or PillowFontMetrics()
+        self._metrics = metrics or BundledFontMetrics()
 
     def render(
         self, request: RenderRequest, on_progress: ProgressCallback, cancel: CancelToken
@@ -74,7 +74,13 @@ class FfmpegClipRenderer:
         for name, text in styled.text_files.items():
             (work / name).write_text(text, encoding="utf-8", newline="")
         for font in styled.fonts:
-            shutil.copyfile(font_path(font), work / font_path(font).name)
+            shutil.copyfile(font_path(font), work / f"{font.value}.ttf")
+        if styled.captions is not None:
+            (work / CAPTION_FILE).write_text(styled.captions, encoding="utf-8")
+            fonts = work / CAPTION_FONT_DIR
+            fonts.mkdir(exist_ok=True)
+            for font in styled.caption_fonts:
+                shutil.copyfile(font_path(font), fonts / f"{font.value}.ttf")
         in_file = len(styled.graph) > FILTER_FILE_THRESHOLD
         if in_file:
             (work / _GRAPH_FILE).write_text(styled.graph, encoding="utf-8")

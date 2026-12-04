@@ -1,12 +1,18 @@
 /** Typed calls of the Style step: the saved style and its preview video. */
+import {
+  captionSettingsFromDto,
+  captionSettingsToDto,
+  type CaptionSettingsData,
+  type CaptionSettingsDto,
+} from './captionClient'
 import { requestJson } from './client'
 
 /** What happens in the first seconds of every clip. */
 export type IntroTemplate = 'none' | 'hook_text' | 'title_card' | 'zoom_punch_in' | 'fade_in'
 /** What happens in the last seconds of every clip. */
 export type OutroTemplate = 'none' | 'follow_for_more' | 'part_teaser' | 'fade_out'
-/** Which end of the first clip a preview shows. */
-export type PreviewPart = 'intro' | 'outro'
+/** Which part of the first clip a preview shows. */
+export type PreviewPart = 'intro' | 'outro' | 'captions'
 /** Where a preview is. */
 export type PreviewStatus = 'waiting' | 'rendering' | 'ready' | 'failed' | 'cancelled'
 
@@ -17,6 +23,7 @@ export interface StyleData {
   outro: OutroTemplate
   introText: string
   outroText: string
+  captions: CaptionSettingsData
 }
 
 /** The state of a preview; `error` is a stable code. */
@@ -33,6 +40,7 @@ interface StyleDto {
   outro: OutroTemplate
   intro_text: string
   outro_text: string
+  captions: CaptionSettingsDto
 }
 
 /** Converts the backend shape into the UI shape. */
@@ -43,6 +51,7 @@ function fromDto(dto: StyleDto): StyleData {
     outro: dto.outro,
     introText: dto.intro_text,
     outroText: dto.outro_text,
+    captions: captionSettingsFromDto(dto.captions),
   }
 }
 
@@ -54,6 +63,7 @@ function toDto(data: StyleData): StyleDto {
     outro: data.outro,
     intro_text: data.introText,
     outro_text: data.outroText,
+    captions: captionSettingsToDto(data.captions),
   }
 }
 
@@ -68,9 +78,20 @@ export async function saveStyle(data: StyleData): Promise<StyleData> {
   return fromDto(await requestJson<StyleDto>('PUT', '/api/style', toDto(data)))
 }
 
-/** Starts rendering a preview; one that is still being made is cancelled by the backend. */
-export function startPreview(part: PreviewPart, style: StyleData): Promise<PreviewState> {
-  return requestJson<PreviewState>('POST', '/api/style/preview', { part, style: toDto(style) })
+/**
+ * Starts rendering a preview; one that is still being made is cancelled by the backend.
+ * @param sampleText shown as captions while the clip has none yet
+ */
+export function startPreview(
+  part: PreviewPart,
+  style: StyleData,
+  sampleText: string,
+): Promise<PreviewState> {
+  return requestJson<PreviewState>('POST', '/api/style/preview', {
+    part,
+    style: toDto(style),
+    sample_text: sampleText,
+  })
 }
 
 /** Stops the preview being made. */

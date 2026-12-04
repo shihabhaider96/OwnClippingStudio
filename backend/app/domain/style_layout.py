@@ -22,6 +22,7 @@ from app.domain.template_texts import (
     TEASER_HEADLINE,
 )
 from app.domain.text_fit import fit_text_size
+from app.domain.text_script import Script, can_split, dominant_script, is_right_to_left
 
 # Biggest hook text and card title, and the smallest text of any template (shares of the width).
 HOOK_MAX_SIZE = 0.14
@@ -46,6 +47,17 @@ class Font(StrEnum):
     ANTON = "anton_regular"
     POPPINS = "poppins_bold"
     BEBAS = "bebas_neue_regular"
+    NASKH = "noto_naskh_arabic_bold"
+    DEVANAGARI = "noto_sans_devanagari_bold"
+
+
+# The fonts that replace a template's Latin font for text in another script.
+_SCRIPT_FONTS = {Script.ARABIC: Font.NASKH, Script.DEVANAGARI: Font.DEVANAGARI}
+
+
+def font_for(text: str, latin_font: Font) -> Font:
+    """The font that can draw `text`: the template's own one for Latin text."""
+    return _SCRIPT_FONTS.get(dominant_script(text), latin_font)
 
 
 class FontMetrics(Protocol):
@@ -66,6 +78,7 @@ class TextBlock:
     size: int
     lines: tuple[str, ...]
     line_height: int
+    right_to_left: bool = False
 
     @property
     def height(self) -> int:
@@ -81,6 +94,8 @@ class PlacedLine:
     size: int
     text: str
     top: int
+    # The line belongs to a right-to-left text (Urdu); `text` itself stays in typing order.
+    right_to_left: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,9 +142,10 @@ def wrap_text(
         if not break_words:
             return None
         while len(current) > 1 and not fits(current):
-            cut = len(current) - 1
-            while cut > 1 and not fits(current[:cut]):
-                cut -= 1
+            cuts = [cut for cut in range(len(current) - 1, 0, -1) if can_split(current, cut)]
+            if not cuts:
+                break
+            cut = next((cut for cut in cuts if fits(current[:cut])), cuts[-1])
             lines.append(current[:cut])
             current = current[cut:]
     if current:
@@ -148,15 +164,20 @@ def fit_block(
 ) -> TextBlock:
     """Lay text out at the biggest size that fits the box without splitting words.
 
+    `font` is the template's font; Urdu and Hindi text is measured and drawn with its own.
+
     At the smallest size a very long word is split instead. Should even that be too tall (an
     unusually flat frame), the text keeps shrinking: text is never cut off.
     """
+    font = font_for(text, font)
+    right_to_left = is_right_to_left(text)
 
     def block(size: int, *, break_words: bool) -> TextBlock | None:
         lines = wrap_text(text, font, size, box_width, metrics, break_words=break_words)
         if lines is None:
             return None
-        return TextBlock(font, size, lines, math.ceil(metrics.line_height(font, size)))
+        line_height = math.ceil(metrics.line_height(font, size))
+        return TextBlock(font, size, lines, line_height, right_to_left)
 
     def fits(size: float) -> bool:
         candidate = block(max(1, int(size)), break_words=False)
@@ -176,7 +197,9 @@ def fit_block(
 def _place(block: TextBlock, top: int) -> tuple[PlacedLine, ...]:
     """The lines of a block, one under another from `top`."""
     return tuple(
-        PlacedLine(block.font, block.size, line, top + index * block.line_height)
+        PlacedLine(
+            block.font, block.size, line, top + index * block.line_height, block.right_to_left
+        )
         for index, line in enumerate(block.lines)
     )
 

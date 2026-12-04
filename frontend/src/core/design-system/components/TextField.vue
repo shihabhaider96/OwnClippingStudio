@@ -58,6 +58,7 @@ const message = computed(() => props.error ?? props.hint)
       class="text-field__input"
       :class="{ 'text-field__input--error': error, 'text-field__input--large': large }"
       :type="type"
+      dir="auto"
       :placeholder="placeholder"
       :maxlength="maxlength"
       :inputmode="inputmode"

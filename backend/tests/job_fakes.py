@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.application.caption_service import CaptionService
 from app.application.clip_pipeline import AcquireMedia, ClipPipeline, FindSpeaker, RenderClip
 from app.application.heavy_work import HeavySlot
 from app.application.job_ports import (
@@ -19,11 +21,14 @@ from app.application.job_runner import JobRunner
 from app.application.job_worker import JobWorker
 from app.application.source_ports import MediaFileInfo
 from app.application.style_preview import StylePreviewService
+from app.domain.caption_settings import CaptionLanguage
+from app.domain.captions import CaptionWord
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode
 from app.domain.crop_path import SubjectSample
 from app.domain.download_plan import DownloadMode
 from app.domain.job import ClipJob, Job, ProgressEvent
 from app.domain.source import Source, SourceKind
+from app.infrastructure.caption_repository import SqliteCaptionRepository
 from app.infrastructure.event_broker import EventBroker
 from app.runtime import Runtime
 
@@ -37,6 +42,25 @@ class FakeDownloader:
         self.error: StepFailedError | None = None
         self.fail_section_starting: int | None = None
         self.ticks = 1
+        self.audio: list[tuple[str, tuple[int, int]]] = []
+
+    def download_audio_section(
+        self,
+        url: str,
+        section: tuple[int, int],
+        target_stem: Path,
+        on_progress: ProgressCallback,
+        cancel: CancelToken,
+    ) -> Path:
+        cancel.raise_if_cancelled()
+        if self.error:
+            raise self.error
+        self.audio.append((url, section))
+        on_progress(1.0)
+        path = target_stem.with_suffix(".m4a")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"sound")
+        return path
 
     def download_section(
         self,
@@ -76,9 +100,10 @@ class FakeProbe:
 
     def __init__(self) -> None:
         self.size = (1920, 1080)
+        self.has_audio = True
 
     def probe(self, path: str) -> MediaFileInfo:
-        return MediaFileInfo(100.0, True, self.size[0], self.size[1])
+        return MediaFileInfo(100.0, True, self.size[0], self.size[1], has_audio=self.has_audio)
 
 
 class FakeFinder:
@@ -108,6 +133,9 @@ class FakeRenderer:
         self.requests: list[RenderRequest] = []
         self.fail_on: set[int] = set()
         self.cancel_on: int | None = None
+        # This render hangs (like a long FFmpeg run) until it is stopped; `blocked` says it began.
+        self.block_on: int | None = None
+        self.blocked = threading.Event()
         self.ticks = 1
 
     def render(
@@ -118,12 +146,83 @@ class FakeRenderer:
         request.output_path.write_bytes(b"half")
         for step in range(self.ticks):
             on_progress((step + 1) / self.ticks)
+        if self.block_on == number:
+            stopped = threading.Event()
+            forget = cancel.on_cancel(stopped.set)
+            self.blocked.set()
+            assert stopped.wait(10)
+            forget()
+            raise Cancelled
         if self.cancel_on == number:
             cancel.cancel()
             raise Cancelled
         if number in self.fail_on:
             raise StepFailedError("ffmpeg_failed", "boom")
         request.output_path.write_bytes(b"clip")
+
+
+class FakeAudio:
+    """Remembers which sound was cut."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Path, float, float]] = []
+
+    def extract(
+        self, media: Path, start: float, length: float, target: Path, cancel: CancelToken
+    ) -> None:
+        self.calls.append((media, start, length))
+        target.write_bytes(b"wave")
+
+
+class FakeModel:
+    """A speech model that is "downloaded" at the first use."""
+
+    def __init__(self) -> None:
+        self.ready = False
+        self.error: StepFailedError | None = None
+
+    def is_ready(self) -> bool:
+        return self.ready
+
+    def ensure(self, on_progress: ProgressCallback, cancel: CancelToken) -> Path:
+        if self.error:
+            raise self.error
+        on_progress(1.0)
+        self.ready = True
+        return Path("model")
+
+
+class FakeTranscriber:
+    """Says "hello world" in every clip; can hang or fail on a chosen call."""
+
+    def __init__(self) -> None:
+        self.languages: list[CaptionLanguage] = []
+        self.words = [CaptionWord(" hello", 1000, 1400), CaptionWord(" world", 1400, 2000)]
+        self.fail_on: int | None = None
+        self.block_on: int | None = None
+        self.blocked = threading.Event()
+
+    def transcribe(
+        self,
+        audio: Path,
+        model: Path,
+        language: CaptionLanguage,
+        on_progress: ProgressCallback,
+        cancel: CancelToken,
+    ) -> list[CaptionWord]:
+        self.languages.append(language)
+        number = len(self.languages)
+        on_progress(0.5)
+        if self.block_on == number:
+            stopped = threading.Event()
+            forget = cancel.on_cancel(stopped.set)
+            self.blocked.set()
+            assert stopped.wait(10)
+            forget()
+            raise Cancelled
+        if self.fail_on == number:
+            raise StepFailedError("transcription_failed", "boom")
+        return list(self.words)
 
 
 @dataclass
@@ -183,8 +282,21 @@ def make_engine(tmp_path: Path, db_path: Path) -> Engine:
 
 
 def make_runtime(engine: Engine, disk: FakeDisk | None = None) -> Runtime:
-    """A runtime (worker + broker) around a test engine; its worker uses the engine's runner."""
+    """A runtime (worker + broker) around a test engine; its worker uses the engine's runner.
+
+    The captions use the database in the app's data folder, next to the engine's temp folder.
+    """
     slot = HeavySlot()
+    captions = CaptionService(
+        SqliteCaptionRepository(engine.folders.temp.parent / "jobs.db"),
+        engine.downloader,
+        engine.probe,
+        FakeAudio(),
+        FakeModel(),
+        FakeTranscriber(),
+        engine.folders,
+        slot,
+    )
     return Runtime(
         engine.folders,
         JobWorker(engine.runner, slot),
@@ -193,6 +305,7 @@ def make_runtime(engine: Engine, disk: FakeDisk | None = None) -> Runtime:
         FakeThumbnails(),
         FakeOpener(),
         StylePreviewService(engine.downloader, engine.probe, engine.renderer, engine.folders, slot),
+        captions,
     )
 
 
@@ -242,7 +355,7 @@ def make_job(
         keep_downloads=keep,
         created_at="2026-12-03T10:00:00",
         clips=[
-            ClipJob(f"c{n}", job_id, n, ClipRange(start, end))
+            ClipJob(f"{job_id}_c{n}", job_id, n, ClipRange(start, end))
             for n, (start, end) in enumerate(ranges, start=1)
         ],
     )

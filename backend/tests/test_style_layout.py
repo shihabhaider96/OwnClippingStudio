@@ -17,7 +17,7 @@ from app.domain.style_layout import (
     title_card_lines,
     wrap_text,
 )
-from app.infrastructure.font_metrics import PillowFontMetrics, font_path
+from app.infrastructure.font_metrics import BundledFontMetrics, font_path
 
 
 class FakeMetrics:
@@ -39,6 +39,9 @@ TEXTS = [
     "Supercalifragilisticexpialidocious yes!!",
     "Ünïcödé wörds äre fine tóö, åren't théy?",
     "a b c d e f g h i j k l m n o p q r s t",
+    "یہ ویڈیو آخر تک ضرور دیکھیں، مزا آئے گا",
+    "इस वीडियो को आखिर तक ज़रूर देखिए दोस्तों",
+    "क्षत्रियक्षत्रियक्षत्रियक्षत्रियक्षत्रिय",
 ]
 
 
@@ -89,7 +92,7 @@ def test_short_text_uses_the_maximum_size() -> None:
 @pytest.mark.parametrize(("width", "height"), FRAMES)
 @pytest.mark.parametrize("text", TEXTS)
 def test_every_template_text_stays_inside_the_safe_area(width: int, height: int, text: str) -> None:
-    metrics = PillowFontMetrics()
+    metrics = BundledFontMetrics()
     expected = text.replace(" ", "")
     for lines in (
         title_card_lines(text, width, height, metrics),
@@ -107,7 +110,7 @@ def test_every_template_text_stays_inside_the_safe_area(width: int, height: int,
 def test_the_hook_stays_inside_even_at_the_top_of_its_pop(
     width: int, height: int, text: str
 ) -> None:
-    metrics = PillowFontMetrics()
+    metrics = BundledFontMetrics()
     plan = hook_plan(text, width, height, metrics)
     safe = SafeArea.of(width, height, is_vertical=height > width)
     grow = pop_max_scale()
@@ -151,5 +154,5 @@ def test_the_bundled_fonts_and_their_licenses_are_there() -> None:
     for font in Font:
         assert font_path(font).is_file()
     folder = font_path(Font.ANTON).parent
-    for name in ("anton", "poppins", "bebasneue"):
+    for name in ("anton", "poppins", "bebasneue", "notonaskharabic", "notosansdevanagari"):
         assert "SIL OPEN FONT LICENSE" in (folder / f"{name}_OFL.txt").read_text(encoding="utf-8")

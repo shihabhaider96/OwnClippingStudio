@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { DEFAULT_CAPTION_SETTINGS, type CaptionSettingsData } from '@/core/api/captionClient'
 import { ApiError, BACKEND_UNREACHABLE } from '@/core/api/client'
 import {
   cancelPreview,
@@ -14,6 +15,7 @@ import {
   type PreviewState,
   type StyleData,
 } from '@/core/api/styleClient'
+import { useCaptionStore } from '@/features/captions/captionStore'
 import { useClipSettingsStore } from '@/features/clip-settings/clipSettingsStore'
 import { useSourceStore } from '@/features/source/sourceStore'
 import { limitText, partToShow } from './templates'
@@ -52,12 +54,14 @@ export type PreviewPhase = 'idle' | 'preparing' | 'waiting' | 'failed'
 export const useStyleStore = defineStore('style', () => {
   const sourceStore = useSourceStore()
   const clipSettings = useClipSettingsStore()
+  const captionStore = useCaptionStore()
 
   const intro = ref<IntroTemplate>('none')
   const outro = ref<OutroTemplate>('none')
   const introText = ref('')
   const outroText = ref('')
-  /** Which end of the first clip the preview shows. */
+  const captions = ref<CaptionSettingsData>({ ...DEFAULT_CAPTION_SETTINGS })
+  /** Which part of the first clip the preview shows. */
   const part = ref<PreviewPart>('intro')
   const loaded = ref(false)
   const saveError = ref<StyleErrorCode | null>(null)
@@ -66,12 +70,17 @@ export const useStyleStore = defineStore('style', () => {
   const previewPhase = ref<PreviewPhase>('idle')
   /** True while the Style screen is open; nothing is rendered otherwise. */
   const previewing = ref(false)
+  /** The words the caption preview shows while there are no captions (an interface text). */
+  let sampleText = ''
   /** Raised by "Try again" to render the same preview once more. */
   const attempt = ref(0)
 
   const source = computed(() => sourceStore.source)
-  /** True when the part shown in the preview has a template. */
-  const partHasTemplate = computed(() => (part.value === 'intro' ? intro : outro).value !== 'none')
+  /** True when something is chosen for the part shown in the preview. */
+  const partHasTemplate = computed(() => {
+    if (part.value === 'captions') return captions.value.template !== 'none'
+    return (part.value === 'intro' ? intro : outro).value !== 'none'
+  })
 
   let loadedForSource: string | null = null
   let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -90,6 +99,7 @@ export const useStyleStore = defineStore('style', () => {
       outro: outro.value,
       introText: introText.value,
       outroText: outroText.value,
+      captions: { ...captions.value },
     }
   }
 
@@ -123,6 +133,7 @@ export const useStyleStore = defineStore('style', () => {
     outro.value = 'none'
     introText.value = ''
     outroText.value = ''
+    captions.value = { ...DEFAULT_CAPTION_SETTINGS }
     part.value = 'intro'
     saveError.value = null
     previewSrc.value = null
@@ -142,7 +153,8 @@ export const useStyleStore = defineStore('style', () => {
         outro.value = saved.outro
         introText.value = saved.introText
         outroText.value = saved.outroText
-        part.value = partToShow('intro', saved.intro, saved.outro)
+        captions.value = saved.captions
+        part.value = partToShow('intro', saved.intro, saved.outro, saved.captions.template)
       }
     } catch (caught) {
       if (loadedForSource !== sourceId) return
@@ -166,21 +178,34 @@ export const useStyleStore = defineStore('style', () => {
     { immediate: true },
   )
 
+  /** What of the captions changes the picture: their look and their lines. */
+  function captionLook(): unknown {
+    const { template, position, size, highlight } = captions.value
+    if (template === 'none') return null
+    // While captions are being written the preview is not restarted for every finished clip.
+    const lines = captionStore.writing ? 'writing' : captionStore.revision
+    return [template, position, size, highlight, lines]
+  }
+
   /**
    * Everything the preview picture depends on, as one string, or `null` when nothing should be
-   * rendered. Only the shown half of the style counts: typing an outro text does not restart an
+   * rendered. Only the shown end of the style counts: typing an outro text does not restart an
    * intro preview.
    */
   const previewKey = computed(() => {
     const current = source.value
     if (!previewing.value || !current || !loaded.value) return null
     if (!clipSettings.loaded || !clipSettings.isValid) return null
-    const isIntro = part.value === 'intro'
+    const ends = {
+      intro: [intro.value, introText.value],
+      outro: [outro.value, outroText.value],
+      captions: null,
+    }
     return JSON.stringify([
       current.id,
       part.value,
-      isIntro ? intro.value : outro.value,
-      isIntro ? introText.value : outroText.value,
+      ends[part.value],
+      captionLook(),
       clipSettings.clips[0],
       clipSettings.clips.length,
       clipSettings.outputMode,
@@ -221,7 +246,7 @@ export const useStyleStore = defineStore('style', () => {
     if (!current) return
     rendering = true
     try {
-      const state = await startPreview(part.value, snapshot(current.id))
+      const state = await startPreview(part.value, snapshot(current.id), sampleText)
       if (mine !== generation) {
         // Changed while the request was on its way; a newer render replaces this one anyway.
         if (!rendering) cancelOnServer()
@@ -262,35 +287,48 @@ export const useStyleStore = defineStore('style', () => {
     previewTimer = setTimeout(() => void render(mine), PREVIEW_DELAY_MS)
   })
 
+  /** Shows the preview of `preferred`, or of what is chosen when it has nothing. */
+  function show(preferred: PreviewPart): void {
+    part.value = partToShow(preferred, intro.value, outro.value, captions.value.template)
+  }
+
   /** Chooses the intro and shows its preview. */
   function setIntro(template: IntroTemplate): void {
     intro.value = template
-    part.value = partToShow('intro', intro.value, outro.value)
+    show('intro')
     changed()
   }
 
   /** Chooses the outro and shows its preview. */
   function setOutro(template: OutroTemplate): void {
     outro.value = template
-    part.value = partToShow('outro', intro.value, outro.value)
+    show('outro')
     changed()
   }
 
   /** Types the intro text. */
   function setIntroText(text: string): void {
     introText.value = limitText(text)
-    part.value = partToShow('intro', intro.value, outro.value)
+    show('intro')
     changed()
   }
 
   /** Types the outro text. */
   function setOutroText(text: string): void {
     outroText.value = limitText(text)
-    part.value = partToShow('outro', intro.value, outro.value)
+    show('outro')
     changed()
   }
 
-  /** Switches the preview between the start and the end of the clip. */
+  /** Changes caption choices; a change of their look shows the caption preview. */
+  function setCaptions(change: Partial<CaptionSettingsData>): void {
+    captions.value = { ...captions.value, ...change }
+    const look = ['template', 'position', 'size', 'highlight'].some((key) => key in change)
+    if (look) show('captions')
+    changed()
+  }
+
+  /** Switches the preview to another part of the clip. */
   function showPart(next: PreviewPart): void {
     part.value = next
   }
@@ -300,8 +338,12 @@ export const useStyleStore = defineStore('style', () => {
     attempt.value += 1
   }
 
-  /** Called when the Style screen opens. */
-  function openPreview(): void {
+  /**
+   * Called when the Style screen opens.
+   * @param captionSample the words the caption preview shows while there are no captions
+   */
+  function openPreview(captionSample: string): void {
+    sampleText = captionSample
     previewing.value = true
   }
 
@@ -315,6 +357,7 @@ export const useStyleStore = defineStore('style', () => {
     outro,
     introText,
     outroText,
+    captions,
     part,
     loaded,
     saveError,
@@ -325,6 +368,7 @@ export const useStyleStore = defineStore('style', () => {
     setOutro,
     setIntroText,
     setOutroText,
+    setCaptions,
     showPart,
     retryPreview,
     openPreview,

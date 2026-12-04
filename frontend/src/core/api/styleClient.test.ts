@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_CAPTION_SETTINGS } from './captionClient'
 import { fetchStyle, startPreview, type StyleData } from './styleClient'
 
 const style: StyleData = {
@@ -7,9 +8,25 @@ const style: StyleData = {
   outro: 'none',
   introText: 'Hi',
   outroText: '',
+  captions: { ...DEFAULT_CAPTION_SETTINGS, template: 'boxed', saveSubtitleFile: true },
 }
 
-const dto = { source_id: 'v1', intro: 'hook_text', outro: 'none', intro_text: 'Hi', outro_text: '' }
+const dto = {
+  source_id: 'v1',
+  intro: 'hook_text',
+  outro: 'none',
+  intro_text: 'Hi',
+  outro_text: '',
+  captions: {
+    template: 'boxed',
+    position: 'bottom',
+    size: 'medium',
+    highlight: 'yellow',
+    source: 'auto',
+    language: 'auto',
+    save_subtitle_file: true,
+  },
+}
 
 /** Answers every request with `body`. */
 function answer(body: unknown) {
@@ -30,10 +47,12 @@ describe('styleClient', () => {
 
   it('asks for a preview with the style in the backend shape', async () => {
     const fetch = answer({ id: 'p1', status: 'waiting', error: null })
-    expect((await startPreview('intro', style)).id).toBe('p1')
+    expect((await startPreview('captions', style, 'Sample')).id).toBe('p1')
     expect(fetch).toHaveBeenCalledWith(
       '/api/style/preview',
-      expect.objectContaining({ body: JSON.stringify({ part: 'intro', style: dto }) }),
+      expect.objectContaining({
+        body: JSON.stringify({ part: 'captions', style: dto, sample_text: 'Sample' }),
+      }),
     )
   })
 })

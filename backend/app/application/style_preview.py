@@ -30,12 +30,13 @@ from app.application.job_ports import (
 )
 from app.application.job_runner import find_cached
 from app.application.source_ports import MediaProbe
+from app.domain.captions import CaptionLine
 from app.domain.clip_settings import ClipRange, ClipSettings, whole_seconds
 from app.domain.clip_style import ClipStyle, PreviewPart, StyleError, StyleErrorCode
 from app.domain.download_plan import cache_key, padded_range
 from app.domain.part_numbering import PartNumbering
 from app.domain.source import Source, SourceError, SourceKind
-from app.domain.style_preview import preview_range, preview_size
+from app.domain.style_preview import preview_plan, preview_size
 from app.domain.vertical_framing import position_to_offset
 
 logger = logging.getLogger(__name__)
@@ -80,6 +81,9 @@ class PreviewRequest:
     style: ClipStyle
     part: PreviewPart
     clips: list[ClipRange]
+    # The caption lines of the first clip, and the words shown while it has none.
+    lines: tuple[CaptionLine, ...] = ()
+    sample_text: str = ""
 
 
 class StylePreviewService:
@@ -224,7 +228,9 @@ class StylePreviewService:
 
     def _render(self, preview_id: str, request: PreviewRequest, token: CancelToken) -> None:
         """Get the few seconds of the first clip and render them with the style."""
-        window = preview_range(request.clips[0], request.part)
+        window, lines = preview_plan(
+            request.clips[0], request.part, request.lines, request.sample_text
+        )
         self.folder.mkdir(parents=True, exist_ok=True)
         media, offset = self._media(preview_id, request.source, window, token)
         info = self._probe.probe(str(media))
@@ -248,6 +254,7 @@ class StylePreviewService:
             frame_rate=info.frame_rate,
             output_size=preview_size(request.settings.output_mode, info.width, info.height),
             draft=True,
+            captions=lines if request.style.captions.is_on else (),
         )
         try:
             self._renderer.render(render, lambda _: None, token)

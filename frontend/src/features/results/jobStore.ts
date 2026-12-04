@@ -25,6 +25,7 @@ export const START_ERROR_CODES = [
   'no_source',
   'no_settings',
   'job_running',
+  'captions_running',
   'not_enough_space',
   'unknown',
   BACKEND_UNREACHABLE,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from enum import StrEnum
+from pathlib import PurePath
 
 from app.domain.clip_settings import ClipRange
 
@@ -17,6 +18,8 @@ PADDING_SECONDS = 3
 FULL_DOWNLOAD_COVERAGE = 0.4
 # More clips than this also means one full download.
 FULL_DOWNLOAD_CLIP_COUNT = 15
+# What yt-dlp's unfinished files end with.
+_UNFINISHED_SUFFIXES = (".part", ".ytdl", ".temp")
 
 
 class DownloadMode(StrEnum):
@@ -78,3 +81,13 @@ def cache_key(youtube_video_id: str | None, url: str) -> str:
     if youtube_video_id:
         return f"youtube_{youtube_video_id}"
     return "url_" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
+
+
+def is_finished_download(file_name: str, stem: str) -> bool:
+    """True when `file_name` is exactly `<stem>.<extension>` of a complete download.
+
+    An interrupted yt-dlp leaves pieces such as `<stem>.f137.mp4` (pictures without sound),
+    `<stem>.temp.mp4` or `<stem>.mp4.part`; none of them may be used as the video.
+    """
+    name = PurePath(file_name)
+    return name.stem == stem and name.suffix not in _UNFINISHED_SUFFIXES

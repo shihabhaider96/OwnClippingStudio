@@ -8,6 +8,7 @@ from typing import Any
 
 from app.application.source_ports import MediaFileInfo
 from app.domain.source import SourceError, SourceErrorCode
+from app.infrastructure.process import creation_flags
 
 _PROBE_TIMEOUT_SECONDS = 30
 
@@ -42,6 +43,9 @@ class FfprobeMediaProbe:
                 text=True,
                 timeout=_PROBE_TIMEOUT_SECONDS,
                 check=False,
+                # Its own hidden console: Ctrl+C on the app's window must not kill it, or a
+                # running job would fail instead of resuming at the next start.
+                creationflags=creation_flags(),
             )
         except FileNotFoundError as error:
             raise SourceError(SourceErrorCode.UNKNOWN, "ffprobe was not found on PATH.") from error

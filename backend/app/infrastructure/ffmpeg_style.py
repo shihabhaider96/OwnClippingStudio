@@ -1,9 +1,10 @@
 """FFmpeg filter graph of a styled clip (pure string building, nothing is run or written here).
 
-The graph reads: framed clip -> zoom -> hook text -> fades, then the cards are joined before and
-after it. Every line of words is passed in its own text file and the fonts by plain file name, so
-no text or Windows path ever has to be escaped: FFmpeg runs inside the folder that holds those
-files. All times come from `StyleTimeline`, all curves from the constants of `style_animation`.
+The graph reads: framed clip -> zoom -> hook text -> captions -> fades, then the cards are joined
+before and after it. Captions are an ASS file burned in by libass, so they never touch the cards.
+Every line of words is passed in its own text file and the fonts by plain file name, so no text or
+Windows path ever has to be escaped: FFmpeg runs inside the folder that holds those files. All
+times come from `StyleTimeline`, all curves from the constants of `style_animation`.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from app.application.job_ports import RenderRequest
+from app.domain.caption_pictures import caption_pictures
 from app.domain.clip_settings import OutputMode
 from app.domain.style_animation import (
     POP_DURATION_MS,
@@ -31,7 +33,9 @@ from app.domain.style_layout import (
 )
 from app.domain.style_timeline import StyleTimeline
 from app.domain.template_catalog import IntroTemplate, OutroTemplate
+from app.domain.text_script import drawing_pieces, embed_right_to_left
 from app.domain.vertical_framing import OUTPUT_HEIGHT, OUTPUT_WIDTH
+from app.infrastructure.ass_subtitles import LibassMetrics, build_ass
 from app.infrastructure.ffmpeg_commands import build_video_filter
 
 DEFAULT_FRAME_RATE = 30.0
@@ -42,6 +46,10 @@ CARD_TOP_RGB = (0x4F, 0x46, 0xE5)
 CARD_BOTTOM_RGB = (0x1A, 0x14, 0x66)
 TEXT_COLOR = "white"
 SHADOW_COLOR = "black@0.8"
+# The subtitle file of the captions and the folder with its fonts, inside the folder FFmpeg runs in.
+CAPTION_FILE = "captions.ass"
+CAPTION_FONT_DIR = "captionfonts"
+_CAPTION_FILTER = f"ass={CAPTION_FILE}:fontsdir={CAPTION_FONT_DIR}:shaping=complex"
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,24 +62,43 @@ class StyledGraph:
     # The graph's sound output, or `None` to keep the clip's own sound.
     audio_label: str | None
     total_seconds: float
+    # The caption file's text, or `None` without captions, and the fonts it uses.
+    captions: str | None = None
+    caption_fonts: frozenset[Font] = frozenset()
 
 
 class _Texts:
     """Collects the text files and fonts the graph refers to."""
 
-    def __init__(self) -> None:
-        """Start with nothing."""
+    def __init__(self, metrics: FontMetrics) -> None:
+        """Start with nothing; `metrics` places the pieces of a line that is drawn in two."""
+        self._metrics = metrics
         self.files: dict[str, str] = {}
         self.fonts: set[Font] = set()
 
     def draw(self, line: PlacedLine, color: str, top: int) -> str:
-        """A `drawtext` filter for one line, centred sideways with its line box at `top`."""
+        """The `drawtext` filters of one line, centred sideways with its line box at `top`."""
+        pieces = drawing_pieces(line.text)
+        if len(pieces) == 1:
+            text = embed_right_to_left(line.text) if line.right_to_left else line.text
+            return self._drawtext(line, text, color, "(w-text_w)/2", top)
+        widths = [self._metrics.width(line.font, piece, line.size) for piece in pieces]
+        filters: list[str] = []
+        offset = 0.0
+        for piece, width in zip(pieces, widths, strict=True):
+            x = f"(w-{sum(widths):.2f})/2+{offset:.2f}"
+            filters.append(self._drawtext(line, piece, color, x, top))
+            offset += width
+        return ",".join(filters)
+
+    def _drawtext(self, line: PlacedLine, text: str, color: str, x: str, top: int) -> str:
+        """One `drawtext` filter; the words go into their own text file."""
         name = f"line{len(self.files)}.txt"
-        self.files[name] = line.text
+        self.files[name] = text
         self.fonts.add(line.font)
         return (
             f"drawtext=fontfile={line.font.value}.ttf:textfile={name}:expansion=none:"
-            f"fontsize={line.size}:fontcolor={color}:x=(w-text_w)/2:y={top}:y_align=font"
+            f"fontsize={line.size}:fontcolor={color}:x='{x}':y={top}:y_align=font"
         )
 
 
@@ -196,8 +223,9 @@ def _clip_chains(
     label: str,
     metrics: FontMetrics,
     texts: _Texts,
+    has_captions: bool,
 ) -> list[str]:
-    """The clip itself: framing, zoom, hook text and fades, ending in `[label]`."""
+    """The clip itself: framing, zoom, hook text, captions and fades, ending in `[label]`."""
     style = request.style
     size = output_size(request)
     rate = frame_rate(request)
@@ -208,7 +236,8 @@ def _clip_chains(
     picture = [f"[0:v:0]{framing}", f"fps={rate:g}", "setsar=1", "format=yuv420p"]
     if style.intro is IntroTemplate.ZOOM_PUNCH_IN:
         picture.append(zoom_filter(intro_window, rate))
-    fades: list[str] = []
+    # Captions come after the zoom (they must not grow with it) and fade with the picture.
+    fades: list[str] = [_CAPTION_FILTER] if has_captions else []
     if style.intro is IntroTemplate.FADE_IN:
         fades.append(f"fade=t=in:st=0:d={intro_window:.3f}")
     if style.outro is OutroTemplate.FADE_OUT:
@@ -229,15 +258,37 @@ def _clip_chains(
     ]
 
 
+def _captions(
+    request: RenderRequest, timeline: StyleTimeline, metrics: FontMetrics
+) -> tuple[str, frozenset[Font]] | None:
+    """The caption file of the clip and its fonts, or `None` when there is nothing to show."""
+    settings = request.style.captions
+    size = output_size(request)
+    hook = timeline.intro_window_ms if request.style.intro is IntroTemplate.HOOK_TEXT else 0
+    libass = LibassMetrics(metrics)
+    pictures = caption_pictures(
+        request.captions, settings, size, round(request.length * 1000), hook, libass
+    )
+    return build_ass(pictures, size, settings, libass) if pictures else None
+
+
 def build_styled_graph(request: RenderRequest, metrics: FontMetrics) -> StyledGraph:
     """The whole `-filter_complex` graph of a styled clip, ending in `[outv]`."""
     size = output_size(request)
     rate = frame_rate(request)
     timeline = StyleTimeline.of(request.style, round(request.length * 1000))
-    texts = _Texts()
+    texts = _Texts(metrics)
     intro_lines, outro_lines = _card_lines(request, size, metrics)
     has_cards = intro_lines is not None or outro_lines is not None
-    chains = _clip_chains(request, timeline, "mainv" if has_cards else "outv", metrics, texts)
+    captions = _captions(request, timeline, metrics)
+    chains = _clip_chains(
+        request,
+        timeline,
+        "mainv" if has_cards else "outv",
+        metrics,
+        texts,
+        captions is not None,
+    )
     audio_label = None
     if has_cards:
         if request.has_audio:
@@ -267,4 +318,6 @@ def build_styled_graph(request: RenderRequest, metrics: FontMetrics) -> StyledGr
         frozenset(texts.fonts),
         audio_label,
         timeline.total_ms / 1000,
+        captions[0] if captions else None,
+        captions[1] if captions else frozenset(),
     )

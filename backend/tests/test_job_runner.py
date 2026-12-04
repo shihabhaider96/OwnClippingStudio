@@ -309,6 +309,119 @@ def test_resume_ignores_finished_and_cancelled_jobs(engine: Engine, db_path: Pat
     assert ResumeJobs(repo, JobWorker(engine.runner), engine.folders).execute() == 0
 
 
+def test_stopping_the_worker_mid_job_interrupts_it_and_it_resumes(
+    engine: Engine, db_path: Path
+) -> None:
+    repo = store(db_path, make_job(link_source(), [(100, 130), (500, 530), (900, 930)]))
+    engine.renderer.block_on = 2
+    worker = JobWorker(engine.runner)
+    worker.start()
+    worker.enqueue("job1")
+    assert engine.renderer.blocked.wait(10)
+
+    worker.stop()  # the app closes while clip 2 is being made
+
+    stopped = repo.get("job1")
+    assert stopped is not None and stopped.status is JobStatus.QUEUED
+    assert [clip.status for clip in stopped.clips] == [
+        ClipStatus.DONE,
+        ClipStatus.QUEUED,
+        ClipStatus.QUEUED,
+    ]
+    assert [path.name for path in engine.folders.output.iterdir()] == ["My Talk_clip1.mp4"]
+    assert list(engine.folders.temp.iterdir()) == []
+    assert JobStatus.CANCELLED not in {event.status for event in engine.events.events}
+
+    engine.renderer.block_on = None
+    restarted = JobWorker(engine.runner)
+    assert ResumeJobs(repo, restarted, engine.folders).execute() == 1
+    restarted.start()
+    assert restarted.wait_until_idle(10)
+    restarted.stop()
+
+    resumed = repo.get("job1")
+    assert resumed is not None and resumed.status is JobStatus.DONE
+    assert all(clip.status is ClipStatus.DONE for clip in resumed.clips)
+    # Clip 1 once, clip 2 interrupted and made again, clip 3 once.
+    assert len(engine.renderer.requests) == 4
+    assert sorted(path.name for path in engine.folders.output.iterdir()) == [
+        "My Talk_clip1.mp4",
+        "My Talk_clip2.mp4",
+        "My Talk_clip3.mp4",
+    ]
+
+
+def test_stopping_the_worker_does_not_start_the_waiting_jobs(engine: Engine, db_path: Path) -> None:
+    repo = store(db_path, make_job(link_source(), [(100, 130)]))
+    store(db_path, make_job(link_source(), [(100, 130)], job_id="job2"))
+    engine.renderer.block_on = 1
+    worker = JobWorker(engine.runner)
+    worker.start()
+    worker.enqueue("job1")
+    worker.enqueue("job2")
+    assert engine.renderer.blocked.wait(10)
+    worker.stop()
+    assert [job.status for job in repo.active()] == [JobStatus.QUEUED, JobStatus.QUEUED]
+    assert len(engine.renderer.requests) == 1
+
+
+def test_the_cancel_button_still_cancels_a_running_job(engine: Engine, db_path: Path) -> None:
+    repo = store(db_path, make_job(link_source(), [(100, 130)]))
+    engine.renderer.block_on = 1
+    worker = JobWorker(engine.runner)
+    worker.start()
+    worker.enqueue("job1")
+    assert engine.renderer.blocked.wait(10)
+    assert worker.cancel("job1")
+    assert worker.wait_until_idle(10)
+    worker.stop()
+    job = repo.get("job1")
+    assert job is not None and job.status is JobStatus.CANCELLED
+    assert ResumeJobs(repo, JobWorker(engine.runner), engine.folders).execute() == 0
+
+
+@pytest.mark.parametrize("error", [StepFailedError("ffmpeg_failed", "killed"), OSError("pipe")])
+def test_a_step_that_breaks_while_the_app_closes_has_not_failed(
+    engine: Engine, db_path: Path, error: Exception
+) -> None:
+    token = CancelToken()
+
+    def break_while_closing(*_: object) -> None:
+        token.interrupt()
+        raise error
+
+    engine.renderer.render = break_while_closing  # type: ignore[method-assign,assignment]
+    repo = store(db_path, make_job(link_source(), [(100, 130)]))
+    run(engine, db_path, token=token)
+    job = repo.get("job1")
+    assert job is not None and job.status is JobStatus.QUEUED
+    assert job.clips[0].status is ClipStatus.QUEUED and job.clips[0].error is None
+
+
+def test_the_first_reason_to_stop_counts() -> None:
+    cancelled_first = CancelToken()
+    cancelled_first.cancel()
+    cancelled_first.interrupt()
+    assert cancelled_first.cancelled and not cancelled_first.interrupted
+    closing_first = CancelToken()
+    closing_first.interrupt()
+    closing_first.cancel()
+    assert closing_first.cancelled and closing_first.interrupted
+
+
+def test_the_pieces_of_an_interrupted_download_are_not_used_and_are_deleted(
+    engine: Engine,
+) -> None:
+    engine.folders.cache.mkdir(parents=True)
+    pieces = ["youtube_a.f137.mp4", "youtube_a.temp.mp4", "youtube_a.mp4.part-Frag3"]
+    pieces += ["youtube_a.mp4.ytdl", "youtube_a.f140.m4a.part"]
+    for name in [*pieces, "youtube_b.mp4"]:
+        (engine.folders.cache / name).write_bytes(b"x")
+    assert find_cached(engine.folders.cache, "youtube_a") is None
+    cleanup_leftovers(engine.folders)
+    assert [path.name for path in engine.folders.cache.iterdir()] == ["youtube_b.mp4"]
+
+
 def test_cleanup_leftovers_never_touches_finished_clips(engine: Engine) -> None:
     engine.folders.output.mkdir(parents=True)
     (engine.folders.output / "keep_clip1.mp4").write_bytes(b"x")

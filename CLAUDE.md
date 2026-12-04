@@ -204,7 +204,7 @@ Automated tests use fakes and temporary folders only.
 | 5 | Processing engine: section download, FFmpeg framing, face tracking, jobs, progress | ✅ |
 | 6 | Results: progress, play, download, delete, retry, open folder, cleanup | ✅ |
 | 7 | Style: intro/outro templates with preview | ✅ |
-| 8 | Captions: faster-whisper, editor, caption styles, .srt | ⬜ |
+| 8 | Captions: faster-whisper, editor, caption styles, .srt | ✅ |
 | 9 | Polish + testing: edge cases, long videos, live streams, README | ⬜ |
 
 Status: ⬜ Not started · 🟡 In progress · ✅ Done
@@ -213,8 +213,8 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** None (Task 8 is next)
-**Last completed task:** Task 7: Style step with intro/outro templates and preview (2026-12-03).
+**Current task:** None (Task 9 is next)
+**Last completed task:** Task 8: captions (2026-12-04).
 **Overall state:** Skeleton runs end to end. Frontend and backend lint, type-check, tests and build pass.
 
 ### What works now
@@ -269,22 +269,38 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
   `application/style_preview.py` renders 540x960 previews on its own thread; `HeavySlot` is shared with the job worker
   (one heavy job at a time) and starting or retrying a job cancels the preview. Frontend: `core/api/styleClient.ts`,
   `features/style` (`styleStore` with the 800 ms preview debounce, `TemplateSection`, `StylePreviewPanel`).
+- Captions (Task 8): `GET /api/captions`, `POST .../generate`, `/cancel`, `/own`, `/clips/{n}/lines`, `GET .../events`
+  (SSE). Choices are `ClipStyle.captions`; lines are one `caption_session` record (migration `0006`) and are copied
+  into `clips.captions` when a job starts, so exports never transcribe. Android rules in `domain/{captions,
+  caption_segmenter,caption_editing,caption_layout,srt}.py`; `caption_pictures.py` decides what is on screen,
+  `infrastructure/ass_subtitles.py` writes the ASS file that `ffmpeg_style.py` burns in (`ass`, `shaping=complex`).
+  `application/caption_service.py` runs the job (own thread, shared `HeavySlot`, resumes after a restart).
+  Speech to text: `whisper_worker.py` in its own process; it reads the WAV itself (faster-whisper's decoder breaks
+  with current PyAV). Model in `data/models/faster-whisper-base`, downloaded by `whisper_model.py`. Frontend:
+  `core/api/captionClient.ts`, `features/captions` (`captionStore`, section, status panel, editor dialog).
+- Text fields are `dir="auto"` (`TextField`), so Urdu is typed right to left.
 - Thumbnails: `FfmpegThumbnailMaker.thumbnail(key, video, duration, first_fraction)` tries the preferred moment
   (clips: middle, local source files: 10%) and skips almost-black frames (tiny gray frame, mean < 20/255), then
   tries 50/25/75/10/90%. A local file source reports `file_name`, `file_size_bytes`, `folder`, `file_path` and its
   `thumbnail_url` is `/api/source/file/thumbnail?v=<source id>`. On the Source step only one source looks chosen:
   choosing a file empties the link field, reading a link drops a file chosen before.
+- Stopping: `CancelToken.cancel()` is only the Cancel button; `interrupt()` is the app closing, which leaves the job
+  `queued` so `ResumeJobs` continues it (`main.run` closes open SSE streams after 2 s). `process.kill_tree` also
+  stops yt-dlp's FFmpeg. Only exactly `<key>.<ext>` is a finished download (`download_plan.is_finished_download`).
+- Urdu / Hindi text: `domain/text_script.py` picks Noto Naskh Arabic or Noto Sans Devanagari by script (Latin keeps
+  Anton/Poppins/Bebas); `font_metrics.BundledFontMetrics` measures them with HarfBuzz (`uharfbuzz`). `drawtext`
+  orders lines left to right (right-to-left lines get a Unicode embedding), shapes a line by its first letter (a
+  Hindi line with a Latin start is drawn in two pieces) and cannot draw Nastaliq fonts.
 - Automated WCAG AA check: `tokens.contrast.test.ts` reads `tokens.css` (light + dark) and asserts 4.5:1 text, 3:1 UI.
 - Data lives in `data/` (db, temp, output, models), git-ignored.
 
 ### Important notes for the next task
-- Task 8 (captions): add them to the FFmpeg graph in `ffmpeg_style.py` / `RenderRequest` so clips stay encoded once;
-  keep captions inside `domain/safe_area.py`, include them in the preview key (`styleStore.previewKey`) and the preview
-  request, and run whisper inside the shared `HeavySlot`.
-- Known issue from Task 5 (seen in code, untested): `JobWorker.stop()` cancels the running job's token, so closing the
-  backend appears to mark the job cancelled instead of resuming it.
+- Child programs that can run during a job must use `process.creation_flags()` (own hidden console), or Ctrl+C on
+  the app window kills them and the job ends "failed" instead of resuming.
+- Fakes hid two real bugs in Task 8: always do a real run of new external tools on the test backend.
+- Urdu or Hindi in libass (captions) is shaped and ordered by libass; the `drawtext` workarounds do not apply there.
 - Real tests follow the Safety rule in Section 8 (own port such as 8765, temp data and output folders, clean up afterwards).
-- Pinned backend deps now include `mediapipe`, `numpy`, `opencv-contrib-python`, `pillow`. Real FFmpeg tests (`test_ffmpeg_render_real.py`) skip when ffmpeg is missing.
+- Pinned backend deps now include `faster-whisper`, `mediapipe`, `numpy`, `opencv-contrib-python`, `pillow`, `uharfbuzz`. Real FFmpeg tests (`test_ffmpeg_render_real.py`) skip when ffmpeg is missing.
 - Tests that start the app pass `create_app(settings, runtime)` with fakes from `tests/job_fakes.py`; never run real yt-dlp/FFmpeg in unit tests.
 - Dev URL is http://localhost:5173 (port 80 needs admin rights on Windows).
 - Backend venv: `backend/.venv`; run `.venv\Scripts\ruff`, `mypy`, `pytest`. Use the official `httpx` (pinned) for TestClient; its one Starlette deprecation warning is silenced by a narrow `filterwarnings` entry in `pyproject.toml`. Never add look-alike packages (e.g. `httpx2`).

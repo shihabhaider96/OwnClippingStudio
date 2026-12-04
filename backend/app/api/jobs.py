@@ -19,6 +19,7 @@ from app.api.schemas import (
     StorageResponse,
 )
 from app.api.source import RepositoryDep, SettingsDep
+from app.application.caption_ports import CaptionRepository
 from app.application.job_ports import AppSettingsRepository, JobRepository
 from app.application.job_use_cases import CancelJob, GetJob, StartJob, snapshot_event
 from app.application.preview_ports import ClipSettingsRepository
@@ -32,6 +33,7 @@ from app.application.result_use_cases import (
 )
 from app.application.style_ports import StyleRepository
 from app.domain.job import JobError, JobErrorCode
+from app.infrastructure.caption_repository import SqliteCaptionRepository
 from app.infrastructure.clip_settings_repository import SqliteClipSettingsRepository
 from app.infrastructure.job_repository import SqliteAppSettingsRepository, SqliteJobRepository
 from app.infrastructure.style_repository import SqliteStyleRepository
@@ -45,6 +47,7 @@ _STATUS_BY_CODE: dict[JobErrorCode, int] = {
     JobErrorCode.NO_SOURCE: 409,
     JobErrorCode.NO_SETTINGS: 409,
     JobErrorCode.JOB_RUNNING: 409,
+    JobErrorCode.CAPTIONS_RUNNING: 409,
     JobErrorCode.NOT_ENOUGH_SPACE: 507,
     JobErrorCode.NOT_FOUND: 404,
     JobErrorCode.CLIP_NOT_FOUND: 404,
@@ -90,6 +93,12 @@ def get_style_repository(settings: SettingsDep) -> StyleRepository:
     return SqliteStyleRepository(settings.db_path)
 
 
+def get_caption_repository(settings: SettingsDep) -> CaptionRepository:
+    """Caption store; override in tests."""
+    return SqliteCaptionRepository(settings.db_path)
+
+
+CaptionRepoDep = Annotated[CaptionRepository, Depends(get_caption_repository)]
 JobsDep = Annotated[JobRepository, Depends(get_job_repository)]
 StyleRepoDep = Annotated[StyleRepository, Depends(get_style_repository)]
 
@@ -102,8 +111,9 @@ def start_job(
     app_settings: Annotated[AppSettingsRepository, Depends(get_app_settings_repository)],
     runtime: RuntimeDep,
     styles: StyleRepoDep,
+    captions: CaptionRepoDep,
 ) -> JobResponse:
-    """Start making the clips of the current video with the saved clip settings and style."""
+    """Start making the clips of the current video with the saved settings, style and captions."""
     # A preview still being made is no longer needed and would only make the clips wait.
     runtime.previews.cancel()
     job = StartJob(
@@ -115,6 +125,8 @@ def start_job(
         runtime.folders,
         runtime.worker,
         styles,
+        captions,
+        runtime.captions,
     ).execute()
     return JobResponse.from_domain(job, str(runtime.folders.output))
 

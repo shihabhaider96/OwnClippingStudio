@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.application.clip_pipeline import subtitle_path
 from app.application.job_ports import (
     DiskSpace,
     EventPublisher,
@@ -82,6 +83,7 @@ class DeleteClip:
             # Only files this app wrote into its output folder are ever deleted.
             if path.is_relative_to(self._folders.output.resolve()):
                 path.unlink(missing_ok=True)
+                subtitle_path(path).unlink(missing_ok=True)
         self._thumbnails.forget(f"{job_id}_{position}")
         clip.status = ClipStatus.DELETED
         clip.output_path = None

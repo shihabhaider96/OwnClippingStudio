@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from app.domain.captions import CaptionLine
 from app.domain.clip_settings import ClipRange, ClipSettings
 from app.domain.clip_style import ClipStyle
 from app.domain.download_plan import DownloadMode
@@ -48,7 +49,7 @@ class ClipStatus(StrEnum):
 
 
 class JobStep(StrEnum):
-    """What the job is doing right now. Captions will add a step later."""
+    """What the job is doing right now."""
 
     DOWNLOADING = "downloading"
     FINDING_SPEAKER = "finding_speaker"
@@ -61,6 +62,7 @@ class JobErrorCode(StrEnum):
     NO_SOURCE = "no_source"
     NO_SETTINGS = "no_settings"
     JOB_RUNNING = "job_running"
+    CAPTIONS_RUNNING = "captions_running"
     NOT_ENOUGH_SPACE = "not_enough_space"
     NOT_FOUND = "job_not_found"
     CLIP_NOT_FOUND = "clip_not_found"
@@ -91,6 +93,8 @@ class ClipJob:
     progress: float = 0.0
     output_path: str | None = None
     error: str | None = None
+    # The words burned into this clip, copied from the caption editor when the job was created.
+    captions: tuple[CaptionLine, ...] = ()
 
 
 @dataclass(slots=True)

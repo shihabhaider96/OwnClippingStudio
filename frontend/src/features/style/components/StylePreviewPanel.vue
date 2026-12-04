@@ -16,8 +16,10 @@ const props = defineProps<{
   src: string | null
   /** What the renderer is doing. */
   phase: PreviewPhase
-  /** True when the shown part has a template (otherwise there is nothing to preview). */
+  /** True when something is chosen for the shown part (otherwise there is nothing to preview). */
   hasTemplate: boolean
+  /** True when captions are on, which adds their preview. */
+  captions?: boolean
   /** False for the "Original" format, whose preview is not 9:16. */
   vertical: boolean
   /** True for "Follow the person", whose preview only shows the centre. */
@@ -33,12 +35,10 @@ defineEmits<{
 
 const { t } = useI18n()
 
-/** The two ends of a clip, as segments. */
+/** The two ends of a clip and, with captions on, the captions, as segments. */
 function partOptions(): { value: PreviewPart; label: string }[] {
-  return [
-    { value: 'intro', label: t('style.preview.intro') },
-    { value: 'outro', label: t('style.preview.outro') },
-  ]
+  const parts: PreviewPart[] = props.captions ? ['intro', 'outro', 'captions'] : ['intro', 'outro']
+  return parts.map((value) => ({ value, label: t(`style.preview.${value}`) }))
 }
 
 /** The line shown while a preview is being made. */

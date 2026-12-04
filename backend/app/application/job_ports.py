@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from app.domain.captions import CaptionLine
 from app.domain.clip_settings import OutputMode
 from app.domain.clip_style import ClipStyle
 from app.domain.crop_path import CropPath, SubjectSample
@@ -19,7 +20,7 @@ ProgressCallback = Callable[[float | None], None]
 
 
 class Cancelled(Exception):
-    """The person cancelled the job; the current step stops and cleans up."""
+    """The job must stop now (cancelled by the person, or the app is closing); steps clean up."""
 
 
 class CancelToken:
@@ -32,6 +33,7 @@ class CancelToken:
     def __init__(self) -> None:
         """Start un-cancelled."""
         self._event = threading.Event()
+        self._interrupted = False
         self._lock = threading.Lock()
         self._callbacks: list[Callable[[], None]] = []
 
@@ -40,9 +42,24 @@ class CancelToken:
         """True once `cancel()` was called."""
         return self._event.is_set()
 
+    @property
+    def interrupted(self) -> bool:
+        """True when the work stops because the app is closing, so it must continue later."""
+        return self._interrupted
+
     def cancel(self) -> None:
-        """Mark as cancelled and run the registered callbacks once."""
+        """The person cancelled: mark as cancelled and run the registered callbacks once."""
+        self._stop(interrupted=False)
+
+    def interrupt(self) -> None:
+        """The app is closing: stop the work the same way, but without cancelling the job."""
+        self._stop(interrupted=True)
+
+    def _stop(self, *, interrupted: bool) -> None:
+        """Set the flag and run the callbacks; the first reason to stop is the one that counts."""
         with self._lock:
+            if not self._event.is_set():
+                self._interrupted = interrupted
             self._event.set()
             callbacks, self._callbacks = self._callbacks, []
         for callback in callbacks:
@@ -64,7 +81,7 @@ class CancelToken:
                 self._callbacks.remove(callback)
 
     def raise_if_cancelled(self) -> None:
-        """Stop the current step when the job was cancelled."""
+        """Stop the current step when the job was cancelled or the app is closing."""
         if self.cancelled:
             raise Cancelled
 
@@ -101,6 +118,8 @@ class RenderRequest:
     output_size: tuple[int, int] | None = None
     # A quick low quality encode, used for previews.
     draft: bool = False
+    # The caption lines of this clip (times from its start); drawn when the style has captions on.
+    captions: tuple[CaptionLine, ...] = ()
 
 
 class JobRepository(Protocol):
@@ -147,6 +166,16 @@ class MediaDownloader(Protocol):
             StepFailedError: when the download fails.
             Cancelled: when the job was cancelled.
         """
+
+    def download_audio_section(
+        self,
+        url: str,
+        section: tuple[int, int],
+        target_stem: Path,
+        on_progress: ProgressCallback,
+        cancel: CancelToken,
+    ) -> Path:
+        """Download only the sound of seconds `section` (same errors as `download_section`)."""
 
     def download_full(
         self,

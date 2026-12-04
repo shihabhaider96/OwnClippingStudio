@@ -2,6 +2,7 @@
  * The templates of the Style step. The backend's `domain/template_catalog.py` is the rule; this
  * mirrors what the screen needs: the order of the cards and which templates take text.
  */
+import type { CaptionTemplate } from '@/core/api/captionClient'
 import type { IntroTemplate, OutroTemplate, PreviewPart } from '@/core/api/styleClient'
 
 /** The most characters a template text can have. */
@@ -43,15 +44,22 @@ export function limitText(text: string): string {
 }
 
 /**
- * The part to preview: `preferred` when it has a template, otherwise the other part when that
- * one has (choosing "None" shows what is still styled).
+ * The part to preview: `preferred` when something is chosen for it, otherwise the first part
+ * that has something (choosing "None" shows what is still styled).
  */
 export function partToShow(
   preferred: PreviewPart,
   intro: IntroTemplate,
   outro: OutroTemplate,
+  captions: CaptionTemplate,
 ): PreviewPart {
-  if (preferred === 'intro' && intro === 'none' && outro !== 'none') return 'outro'
-  if (preferred === 'outro' && outro === 'none' && intro !== 'none') return 'intro'
-  return preferred
+  const chosen: Record<PreviewPart, boolean> = {
+    intro: intro !== 'none',
+    outro: outro !== 'none',
+    captions: captions !== 'none',
+  }
+  if (chosen[preferred]) return preferred
+  const other = (['intro', 'outro', 'captions'] as const).find((part) => chosen[part])
+  if (other) return other
+  return preferred === 'captions' ? 'intro' : preferred
 }

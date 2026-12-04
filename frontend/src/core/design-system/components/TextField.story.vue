@@ -6,6 +6,7 @@ import TextField from './TextField.vue'
 const empty = ref('')
 const filled = ref('https://example.com/watch?v=abc')
 const invalid = ref('not a link')
+const urdu = ref('آخر تک دیکھیں!')
 </script>
 
 <template>
@@ -28,6 +29,9 @@ const invalid = ref('not a link')
           label="Hook text"
           :maxlength="40"
           hint="Characters: 31 / 40. Long text shrinks to fit." /></ThemePair
+    ></Variant>
+    <Variant title="Urdu (typed right to left)"
+      ><ThemePair><TextField v-model="urdu" label="Hook text" /></ThemePair
     ></Variant>
     <Variant title="Disabled"
       ><ThemePair><TextField v-model="filled" label="Video link" disabled /></ThemePair

@@ -6,7 +6,17 @@ import json
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
+from app.domain.caption_settings import (
+    CaptionHighlight,
+    CaptionLanguage,
+    CaptionPosition,
+    CaptionSettings,
+    CaptionSize,
+    CaptionSource,
+    CaptionTemplate,
+)
 from app.domain.clip_style import ClipStyle
 from app.domain.template_catalog import IntroTemplate, OutroTemplate
 from app.infrastructure import database
@@ -27,6 +37,23 @@ def style_from_json(document: str | None) -> ClipStyle:
         outro=OutroTemplate(data["outro"]),
         intro_text=data["intro_text"],
         outro_text=data["outro_text"],
+        # Styles saved before captions existed have no entry.
+        captions=_captions_from_data(data.get("captions")),
+    )
+
+
+def _captions_from_data(data: dict[str, Any] | None) -> CaptionSettings:
+    """Rebuild the caption choices; nothing stored means no captions."""
+    if data is None:
+        return CaptionSettings()
+    return CaptionSettings(
+        template=CaptionTemplate(data["template"]),
+        position=CaptionPosition(data["position"]),
+        size=CaptionSize(data["size"]),
+        highlight=CaptionHighlight(data["highlight"]),
+        source=CaptionSource(data["source"]),
+        language=CaptionLanguage(data["language"]),
+        save_subtitle_file=data["save_subtitle_file"],
     )
 
 

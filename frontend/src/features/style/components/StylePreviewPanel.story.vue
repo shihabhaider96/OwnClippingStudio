@@ -24,6 +24,7 @@ const states = {
   Failed: { ...base, phase: 'failed' },
   'Original format': { ...base, part: 'outro', vertical: false },
   'Follow the person': { ...base, follows: true },
+  'Captions on': { ...base, part: 'captions', captions: true },
 } as const
 </script>
 

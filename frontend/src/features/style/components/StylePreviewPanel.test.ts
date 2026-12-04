@@ -23,8 +23,13 @@ function render(props: Partial<InstanceType<typeof StylePreviewPanel>['$props']>
 describe('StylePreviewPanel', () => {
   it('invites to pick a template when there is none', () => {
     const wrapper = render({ hasTemplate: false })
-    expect(wrapper.text()).toContain('Pick an intro or an outro')
+    expect(wrapper.text()).toContain('Pick an intro, an outro or captions')
     expect(wrapper.find('video').exists()).toBe(false)
+  })
+
+  it('offers the caption preview only while captions are on', () => {
+    expect(render({}).findAll('[role="radio"]')).toHaveLength(2)
+    expect(render({ captions: true }).findAll('[role="radio"]')).toHaveLength(3)
   })
 
   it('keeps the last video visible while the next one is made', () => {

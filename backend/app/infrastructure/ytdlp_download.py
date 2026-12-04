@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from app.application.job_ports import CancelToken, ProgressCallback, StepFailedError
+from app.domain.download_plan import is_finished_download
 from app.domain.source import classify_ytdlp_error
 from app.infrastructure.process import run_streaming
 
@@ -24,15 +25,19 @@ _PROGRESS_TEMPLATE = (
     f"download:{_PROGRESS_PREFIX} %(progress.downloaded_bytes)s %(progress.total_bytes)s "
     "%(progress.total_bytes_estimate)s"
 )
+# The smallest thing that has the sound: audio alone, else the worst video that carries it.
+_AUDIO_FORMAT = "ba/w/b"
 _NUMBER = re.compile(r"^\d+(\.\d+)?$")
-_UNFINISHED_SUFFIXES = (".part", ".ytdl", ".temp")
 _FRAGMENTS_AT_ONCE = "4"
 
 
 def build_download_command(
-    url: str, target_stem: Path, section: tuple[int, int] | None
+    url: str, target_stem: Path, section: tuple[int, int] | None, *, audio_only: bool = False
 ) -> list[str]:
-    """The yt-dlp command line. `section` (seconds) limits it to that part of the video.
+    """The yt-dlp command line.
+
+    `section` (seconds) limits it to that part of the video; `audio_only` fetches just the sound
+    (for captions).
 
     `--force-keyframes-at-cuts` makes the cut exact, so the downloaded file starts exactly at the
     requested second and the clip can be cut from it with a known offset.
@@ -41,7 +46,12 @@ def build_download_command(
         sys.executable,
         *["-m", "yt_dlp", "--ignore-config", "--no-playlist", "--no-warnings", "--newline"],
         *["--no-mtime", "--retries", "5", "--fragment-retries", "5"],
-        *["-N", _FRAGMENTS_AT_ONCE, "-S", _FORMAT_SORT, "--merge-output-format", "mp4"],
+        *["-N", _FRAGMENTS_AT_ONCE],
+        *(
+            ["-f", _AUDIO_FORMAT]
+            if audio_only
+            else ["-S", _FORMAT_SORT, "--merge-output-format", "mp4"]
+        ),
         *["--progress-template", _PROGRESS_TEMPLATE],
         *["-o", f"{target_stem}.%(ext)s"],
     ]
@@ -70,7 +80,7 @@ def parse_progress_line(line: str) -> float | None:
 def find_downloaded(target_stem: Path) -> Path | None:
     """The finished file yt-dlp wrote for `target_stem` (unfinished pieces do not count)."""
     for path in sorted(target_stem.parent.glob(f"{target_stem.name}.*")):
-        if path.suffix not in _UNFINISHED_SUFFIXES and path.is_file():
+        if is_finished_download(path.name, target_stem.name) and path.is_file():
             return path
     return None
 
@@ -89,6 +99,17 @@ class YtDlpProcessDownloader:
         """Download only seconds `section` of the video."""
         return self._run(url, target_stem, section, on_progress, cancel)
 
+    def download_audio_section(
+        self,
+        url: str,
+        section: tuple[int, int],
+        target_stem: Path,
+        on_progress: ProgressCallback,
+        cancel: CancelToken,
+    ) -> Path:
+        """Download only the sound of seconds `section`."""
+        return self._run(url, target_stem, section, on_progress, cancel, audio_only=True)
+
     def download_full(
         self, url: str, target_stem: Path, on_progress: ProgressCallback, cancel: CancelToken
     ) -> Path:
@@ -102,6 +123,8 @@ class YtDlpProcessDownloader:
         section: tuple[int, int] | None,
         on_progress: ProgressCallback,
         cancel: CancelToken,
+        *,
+        audio_only: bool = False,
     ) -> Path:
         """Run yt-dlp and return the downloaded file.
 
@@ -116,7 +139,7 @@ class YtDlpProcessDownloader:
             if fraction is not None:
                 on_progress(fraction)
 
-        command = build_download_command(url, target_stem, section)
+        command = build_download_command(url, target_stem, section, audio_only=audio_only)
         code, tail = run_streaming(command, on_line, cancel)
         found = find_downloaded(target_stem)
         if code != 0 or found is None:

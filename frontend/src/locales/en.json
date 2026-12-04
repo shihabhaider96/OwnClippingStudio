@@ -242,7 +242,7 @@
   },
   "style": {
     "title": "Make it stand out",
-    "description": "Optional. Add an intro and an outro to every clip, or just press Create.",
+    "description": "Optional. Add an intro, an outro and captions to every clip, or just press Create.",
     "empty": {
       "title": "Choose a video first",
       "description": "Go back and paste a link or pick a file. Then you can style your clips here."
@@ -318,15 +318,18 @@
       "videoLabel": "Preview of the first clip with your style",
       "preparing": "Preparing preview…",
       "waiting": "Waiting for the running job to finish…",
-      "empty": "Pick an intro or an outro to see a preview here.",
+      "empty": "Pick an intro, an outro or captions to see a preview here.",
       "notYet": "Your preview appears here.",
       "failed": "The preview could not be made. You can still create the clips.",
       "retry": "Try again",
-      "followNote": "The preview shows the center. The speaker is followed while the clips are made."
+      "followNote": "The preview shows the center. The speaker is followed while the clips are made.",
+      "captions": "Captions"
     },
     "summary": {
       "none": "No style: the clips are made as they are.",
-      "chosen": "Intro: {intro}. Outro: {outro}."
+      "chosen": "Intro: {intro}. Outro: {outro}.",
+      "captions": "{style} Captions: {captions}.",
+      "waiting": "Wait until the captions are written, or stop them."
     },
     "errors": {
       "saveTitle": "Your style could not be saved.",
@@ -344,6 +347,146 @@
       "not_enough_space": "There is not enough free disk space. {needed} are needed but only {free} are free. Free up space or choose fewer clips.",
       "not_enough_space_unknown": "There is not enough free disk space. Free up space or choose fewer clips.",
       "unknown": "Something went wrong. Try again.",
+      "backend_unreachable": "The app's backend is not running. Start the app with scripts/start.ps1.",
+      "captions_running": "Captions are still being written. Wait for them or stop them."
+    }
+  },
+  "captions": {
+    "title": "Captions",
+    "description": "Show the spoken words on screen, for people who watch without sound.",
+    "templates": {
+      "none": {
+        "title": "No captions",
+        "description": "Keep the clips as they are."
+      },
+      "classic": {
+        "title": "Classic",
+        "description": "White text with a black outline."
+      },
+      "bold_pop": {
+        "title": "Bold pop",
+        "description": "Big words, one to three at a time."
+      },
+      "word_highlight": {
+        "title": "Word highlight",
+        "description": "The word being spoken lights up."
+      },
+      "boxed": {
+        "title": "Boxed",
+        "description": "Text on a soft, rounded box."
+      }
+    },
+    "positionTitle": "Position",
+    "positions": {
+      "bottom": "Bottom",
+      "middle": "Middle"
+    },
+    "positionHints": {
+      "bottom": "Above the buttons of Shorts and Reels.",
+      "middle": "In the center of the frame."
+    },
+    "sizeTitle": "Text size",
+    "sizeHint": "Long lines shrink to stay inside the frame.",
+    "sizes": {
+      "small": "S",
+      "medium": "M",
+      "large": "L"
+    },
+    "highlightTitle": "Highlight color",
+    "highlightHint": "The color of the word being spoken.",
+    "highlights": {
+      "yellow": "Yellow",
+      "green": "Green",
+      "pink": "Pink",
+      "brand": "Brand"
+    },
+    "sourceTitle": "Where do the words come from?",
+    "sources": {
+      "auto": "Write them for me",
+      "own": "I will type them"
+    },
+    "sourceHints": {
+      "auto": "The speech is turned into text on this PC. Nothing is uploaded.",
+      "own": "Add your own lines and choose when each one appears."
+    },
+    "languageTitle": "Spoken language",
+    "languageHint": "Pick the language if Auto detect gets it wrong.",
+    "languages": {
+      "auto": "Auto detect",
+      "en": "English",
+      "ur": "Urdu",
+      "hi": "Hindi",
+      "ar": "Arabic",
+      "es": "Spanish",
+      "fr": "French",
+      "de": "German",
+      "tr": "Turkish"
+    },
+    "write": "Write captions",
+    "writeAgain": "Write captions again",
+    "writeHint": "Only the sound of your clips is fetched and read.",
+    "writeFirstHint": "The first time, the speech model (about 150 MB) is downloaded once.",
+    "writing": "Writing captions",
+    "stages": {
+      "waiting": "Waiting for the running work to finish…",
+      "downloading_model": "Downloading the speech model…",
+      "getting_audio": "Clip {clip} of {count}: getting the sound…",
+      "transcribing": "Clip {clip} of {count}: writing the words…"
+    },
+    "modelDownload": "First time only: the speech model (about 150 MB) is being downloaded. It stays on this PC.",
+    "stop": "Stop",
+    "stopDialog": {
+      "title": "Stop writing captions?",
+      "message": "Clips that are already finished keep their captions.",
+      "confirm": "Stop",
+      "cancel": "Keep going"
+    },
+    "ready": "{count} caption line is ready. Check it before you create the clips. | {count} caption lines are ready. Check them before you create the clips.",
+    "stopped": "Stopped. {count} caption line was written. | Stopped. {count} caption lines were written.",
+    "noneFound": "No speech was found. Add the lines yourself, or try another language.",
+    "outdated": "You changed the clips after the captions were written. Write them again so they match.",
+    "edit": "Edit captions",
+    "saveFile": "Also save a subtitle file",
+    "saveFileHint": "Saves an .srt file named like each clip, next to it.",
+    "sample": "Your captions look like this",
+    "editor": {
+      "title": "Edit captions",
+      "done": "Done",
+      "clips": "Clip to edit",
+      "clip": "Clip {clip}",
+      "empty": "There are no captions in this clip yet. Add the first line.",
+      "add": "Add a caption",
+      "text": "Caption text",
+      "textHint": "Fixing a word keeps the timing. Adding or removing words shares the same time between the words.",
+      "start": "Appears at",
+      "save": "Save caption",
+      "delete": "Delete caption",
+      "cancel": "Cancel"
+    },
+    "missingDialog": {
+      "title": "No captions yet",
+      "message": "Captions are turned on, but there is no text to show. Write the captions first, or create the clips without them.",
+      "confirm": "Create without captions",
+      "cancel": "Write captions first"
+    },
+    "jobErrors": {
+      "no_internet": "No internet connection. Connect and write the captions again.",
+      "model_download_failed": "The speech model could not be downloaded. Check your connection and try again.",
+      "unavailable": "The sound could not be downloaded. The video may be private or removed.",
+      "login_required": "This video needs a login, which this app does not use.",
+      "ytdlp_outdated": "The video reader is out of date. Update yt-dlp on the Source step and try again.",
+      "audio_failed": "The sound of a clip could not be read. The video may be damaged.",
+      "transcription_failed": "The speech could not be turned into text. Try again, or type the captions.",
+      "ffmpeg_missing": "FFmpeg was not found. Run scripts/check-tools.ps1.",
+      "unknown": "Writing captions failed. Try again."
+    },
+    "errors": {
+      "no_source": "The video changed. Go back and choose it again.",
+      "no_settings": "Your clip settings were not saved yet. Change one option and try again.",
+      "captions_running": "Captions are being written. Wait for them or stop them.",
+      "captions_outdated": "The clips changed. Write the captions again first.",
+      "clip_not_found": "This clip does not exist any more.",
+      "unknown": "Something went wrong with the captions. Try again.",
       "backend_unreachable": "The app's backend is not running. Start the app with scripts/start.ps1."
     }
   },
@@ -446,7 +589,8 @@
       "ffmpeg_missing": "FFmpeg was not found. Run scripts/check-tools.ps1.",
       "all_clips_failed": "No clip could be made.",
       "unexpected": "Something unexpected went wrong.",
-      "unknown": "Something went wrong."
+      "unknown": "Something went wrong.",
+      "subtitle_failed": "The clip was made, but its subtitle file could not be saved."
     }
   },
   "theme": {

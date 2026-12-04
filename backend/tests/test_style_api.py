@@ -21,6 +21,17 @@ from tests.test_jobs_api import app, client, disk, prepare, wait_idle
 __all__ = ["app", "client", "disk"]  # fixtures shared with the jobs API tests
 
 
+NO_CAPTIONS = {
+    "template": "none",
+    "position": "bottom",
+    "size": "medium",
+    "highlight": "yellow",
+    "source": "auto",
+    "language": "auto",
+    "save_subtitle_file": False,
+}
+
+
 def style_body(source_id: str, **changes: Any) -> dict[str, Any]:
     return {
         "source_id": source_id,
@@ -28,6 +39,7 @@ def style_body(source_id: str, **changes: Any) -> dict[str, Any]:
         "outro": "part_teaser",
         "intro_text": "Look",
         "outro_text": "",
+        "captions": NO_CAPTIONS,
         **changes,
     }
 

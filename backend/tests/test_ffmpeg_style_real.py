@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.application.job_ports import CancelToken, RenderRequest
+from app.domain.captions import CaptionLine
 from app.domain.clip_settings import OutputMode
 from app.domain.clip_style import ClipStyle
 from app.domain.crop_path import CropKeyframe, CropPath
@@ -49,6 +50,7 @@ def render(
     *,
     sound: bool = True,
     path: CropPath | None = None,
+    captions: tuple[CaptionLine, ...] = (),
 ) -> Path:
     """Render seconds 1..5 of the test video with a style, at a small size."""
     request = RenderRequest(
@@ -67,6 +69,7 @@ def render(
         frame_rate=25.0,
         output_size=None if mode is OutputMode.ORIGINAL else SIZE,
         draft=True,
+        captions=captions,
     )
     FfmpegClipRenderer(out.parent / "scratch").render(request, lambda _: None, CancelToken())
     return out

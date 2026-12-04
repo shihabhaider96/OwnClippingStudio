@@ -1,10 +1,11 @@
-"""The look of every clip of a request (port of `ClipStyle.kt`; captions come with Task 8)."""
+"""The look of every clip of a request (port of `ClipStyle.kt`)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
+from app.domain.caption_settings import CaptionSettings
 from app.domain.template_catalog import MAX_TEXT_LENGTH, IntroTemplate, OutroTemplate
 
 
@@ -29,37 +30,51 @@ class StyleError(Exception):
 
 
 class PreviewPart(StrEnum):
-    """Which end of the first clip a preview shows."""
+    """Which part of the first clip a preview shows."""
 
     INTRO = "intro"
     OUTRO = "outro"
+    CAPTIONS = "captions"
 
 
 @dataclass(frozen=True, slots=True)
 class ClipStyle:
-    """An intro and an outro template and their texts; blank text means the default text."""
+    """Intro and outro templates with their texts (blank means the default), and the captions."""
 
     intro: IntroTemplate = IntroTemplate.NONE
     outro: OutroTemplate = OutroTemplate.NONE
     intro_text: str = ""
     outro_text: str = ""
+    captions: CaptionSettings = field(default_factory=CaptionSettings)
 
     @property
     def is_none(self) -> bool:
         """True when the style changes nothing."""
-        return self.intro is IntroTemplate.NONE and self.outro is OutroTemplate.NONE
+        return (
+            self.intro is IntroTemplate.NONE
+            and self.outro is OutroTemplate.NONE
+            and not self.captions.is_on
+        )
 
     def has_template(self, part: PreviewPart) -> bool:
-        """True when that end of the clip has a template, so there is something to preview."""
+        """True when that part has something chosen, so there is something to preview."""
         if part is PreviewPart.INTRO:
             return self.intro is not IntroTemplate.NONE
-        return self.outro is not OutroTemplate.NONE
+        if part is PreviewPart.OUTRO:
+            return self.outro is not OutroTemplate.NONE
+        return self.captions.is_on
 
     def only(self, part: PreviewPart) -> ClipStyle:
-        """Only the half a preview is about, so the intro preview is not cluttered by the outro."""
-        if part is PreviewPart.INTRO:
-            return replace(self, outro=OutroTemplate.NONE, outro_text="")
-        return replace(self, intro=IntroTemplate.NONE, intro_text="")
+        """Only what a preview is about, so the intro preview is not cluttered by the outro.
+
+        Captions stay in every preview, because they are on screen the whole clip.
+        """
+        style = self
+        if part is not PreviewPart.INTRO:
+            style = replace(style, intro=IntroTemplate.NONE, intro_text="")
+        if part is not PreviewPart.OUTRO:
+            style = replace(style, outro=OutroTemplate.NONE, outro_text="")
+        return style
 
 
 def validate_style(style: ClipStyle) -> None:

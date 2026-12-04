@@ -1,12 +1,14 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
+import * as captionClient from '@/core/api/captionClient'
 import { ApiError } from '@/core/api/client'
 import * as clipClient from '@/core/api/clipSettingsClient'
 import * as jobs from '@/core/api/jobClient'
 import type { SourceInfo } from '@/core/api/sourceClient'
 import * as client from '@/core/api/styleClient'
+import { noCaptions, writingCaptions, writtenCaptions } from '@/features/captions/captionFixtures'
 import { useSourceStore } from '@/features/source/sourceStore'
 import { createAppI18n } from '@/i18n'
 import { createAppRouter } from '@/router'
@@ -36,7 +38,7 @@ const job: jobs.JobData = {
 }
 
 /** Mounts the screen with real stores, router and texts; `source` is the chosen video. */
-async function mountView(source: SourceInfo | null) {
+async function mountView(source: SourceInfo | null, captions = noCaptions) {
   const pinia = createPinia()
   setActivePinia(pinia)
   vi.spyOn(clipClient, 'fetchClipSettings').mockResolvedValue(null)
@@ -44,6 +46,7 @@ async function mountView(source: SourceInfo | null) {
   vi.spyOn(client, 'fetchStyle').mockResolvedValue(null)
   vi.spyOn(client, 'saveStyle').mockImplementation(async (data) => data)
   vi.spyOn(client, 'cancelPreview').mockResolvedValue()
+  vi.spyOn(captionClient, 'fetchCaptions').mockResolvedValue(captions)
   useSourceStore().source = source
   const router = createAppRouter(createMemoryHistory())
   await router.push('/style')
@@ -61,8 +64,20 @@ function card(wrapper: Awaited<ReturnType<typeof mountView>>, title: string) {
   return found
 }
 
+/** The button, chip or segment with exactly this text. */
+function button(wrapper: Awaited<ReturnType<typeof mountView>>, text: string) {
+  const found = wrapper.findAll('button').find((item) => item.text() === text)
+  if (!found) throw new Error(`No button ${text}`)
+  return found
+}
+
 describe('StyleView', () => {
-  afterEach(() => vi.restoreAllMocks())
+  // The delayed saves of one test must not arrive in the next one.
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 
   it('asks for a video first when none is chosen, and blocks Create', async () => {
     const wrapper = await mountView(null)
@@ -75,9 +90,9 @@ describe('StyleView', () => {
     expect(wrapper.findAll('.primary-button')).toHaveLength(1)
     expect(wrapper.find('.primary-button').text()).toBe('Create 4 clips')
     expect(wrapper.find('.primary-button').attributes('disabled')).toBeUndefined()
-    expect(wrapper.findAll('.option-card')).toHaveLength(9)
+    expect(wrapper.findAll('.option-card')).toHaveLength(14)
     expect(wrapper.find('input').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Pick an intro or an outro to see a preview here.')
+    expect(wrapper.text()).toContain('Pick an intro, an outro or captions to see a preview here.')
   })
 
   it('shows a limited text field only for templates with text', async () => {
@@ -125,5 +140,67 @@ describe('StyleView', () => {
     await flushPromises()
     expect(wrapper.vm.$router.currentRoute.value.name).toBe('style')
     expect(wrapper.text()).toContain('3 GB are needed but only 1 GB are free')
+  })
+
+  it('writes captions only after saving the chosen language', async () => {
+    const wrapper = await mountView(styleVideo)
+    const generate = vi.spyOn(captionClient, 'generateCaptions').mockResolvedValue(writtenCaptions)
+    await card(wrapper, 'Classic').trigger('click')
+    await button(wrapper, 'Urdu').trigger('click')
+    await button(wrapper, 'Write captions').trigger('click')
+    await flushPromises()
+    expect(client.saveStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        captions: expect.objectContaining({ template: 'classic', language: 'ur' }),
+      }),
+    )
+    expect(generate).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain('3 caption lines are ready.')
+  })
+
+  it('asks before creating clips with captions on but nothing to show', async () => {
+    const wrapper = await mountView(styleVideo)
+    const start = vi.spyOn(jobs, 'startJob').mockResolvedValue(job)
+    vi.spyOn(jobs, 'fetchStorage').mockRejectedValue(new Error('not needed'))
+    await card(wrapper, 'Boxed').trigger('click')
+    await wrapper.find('.primary-button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No captions yet')
+    expect(start).not.toHaveBeenCalled()
+    await button(wrapper, 'Create without captions').trigger('click')
+    await flushPromises()
+    expect(start).toHaveBeenCalledOnce()
+    expect(wrapper.vm.$router.currentRoute.value.name).toBe('results')
+  })
+
+  it('creates at once when the captions are ready', async () => {
+    const wrapper = await mountView(styleVideo, writtenCaptions)
+    const start = vi.spyOn(jobs, 'startJob').mockResolvedValue(job)
+    vi.spyOn(jobs, 'fetchStorage').mockRejectedValue(new Error('not needed'))
+    await card(wrapper, 'Classic').trigger('click')
+    await wrapper.find('.primary-button').trigger('click')
+    await flushPromises()
+    expect(start).toHaveBeenCalledOnce()
+  })
+
+  it('blocks Create while captions are being written', async () => {
+    vi.spyOn(captionClient, 'followCaptions').mockReturnValue(() => undefined)
+    const wrapper = await mountView(styleVideo, writingCaptions)
+    await card(wrapper, 'Classic').trigger('click')
+    expect(wrapper.find('.primary-button').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Wait until the captions are written, or stop them.')
+  })
+
+  it('opens the editor for typed captions with a right-to-left aware field', async () => {
+    const wrapper = await mountView(styleVideo)
+    const own = vi.spyOn(captionClient, 'startOwnCaptions').mockResolvedValue(writtenCaptions)
+    await card(wrapper, 'Classic').trigger('click')
+    await button(wrapper, 'I will type them').trigger('click')
+    await button(wrapper, 'Edit captions').trigger('click')
+    await flushPromises()
+    expect(own).toHaveBeenCalledOnce()
+    expect(wrapper.find('dialog[open] .caption-line__text').attributes('dir')).toBe('auto')
+    await button(wrapper, 'Add a caption').trigger('click')
+    expect(wrapper.find('dialog[open] input').attributes('dir')).toBe('auto')
   })
 })

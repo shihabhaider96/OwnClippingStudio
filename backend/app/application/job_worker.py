@@ -29,19 +29,27 @@ class JobWorker:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._current: tuple[str, CancelToken] | None = None
+        self._stopping = False
 
     def start(self) -> None:
         """Start the worker thread (once)."""
         if self._thread is not None:
             return
+        with self._lock:
+            self._stopping = False
         self._thread = threading.Thread(target=self._loop, name="job-worker", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
-        """Cancel the running job and stop the thread (the job resumes at the next start)."""
+        """Interrupt the running job and stop the thread.
+
+        This is not a cancel: the running job and the waiting ones stay unfinished in the database
+        and resume at the next start.
+        """
         with self._lock:
+            self._stopping = True
             if self._current is not None:
-                self._current[1].cancel()
+                self._current[1].interrupt()
         self._queue.put(_STOP)
         if self._thread is not None:
             self._thread.join(timeout=10)
@@ -85,11 +93,14 @@ class JobWorker:
                 assert isinstance(item, str)
                 token = CancelToken()
                 with self._lock:
+                    if self._stopping:
+                        continue
                     self._current = (item, token)
                 try:
                     # A cancelled wait still runs the job, which then records the cancellation.
                     with self._slot.hold(token):
-                        self._runner.run(item, token)
+                        if not token.interrupted:
+                            self._runner.run(item, token)
                 except Exception:
                     logger.exception("Job %s crashed outside the runner", item)
                 finally:

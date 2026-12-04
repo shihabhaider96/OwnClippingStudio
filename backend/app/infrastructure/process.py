@@ -23,6 +23,22 @@ def creation_flags() -> int:
     return 0
 
 
+def kill_tree(process: subprocess.Popen[str]) -> None:
+    """Kill a process and everything it started.
+
+    yt-dlp starts its own FFmpeg; killing only yt-dlp on Windows would leave that one downloading
+    (and holding our output pipe open) after the job was stopped.
+    """
+    if sys.platform == "win32" and process.poll() is None:
+        subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+            capture_output=True,
+            check=False,
+            creationflags=_CREATE_NO_WINDOW,
+        )
+    process.kill()
+
+
 def run_streaming(
     command: list[str],
     on_line: Callable[[str], None],
@@ -49,7 +65,7 @@ def run_streaming(
         errors="replace",
         creationflags=creation_flags(),
     )
-    forget = cancel.on_cancel(process.kill)
+    forget = cancel.on_cancel(lambda: kill_tree(process))
     tail: deque[str] = deque(maxlen=_TAIL_LINES)
     try:
         assert process.stdout is not None
@@ -61,7 +77,7 @@ def run_streaming(
     finally:
         forget()
         if process.poll() is None:
-            process.kill()
+            kill_tree(process)
             process.wait()
     if cancel.cancelled:
         raise Cancelled

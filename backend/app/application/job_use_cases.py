@@ -5,6 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+from app.application.caption_ports import CaptionRepository
+from app.application.caption_service import CaptionService
+from app.application.caption_use_cases import belongs_to, usable_captions
 from app.application.job_ports import (
     AppSettingsRepository,
     DiskSpace,
@@ -58,7 +61,7 @@ def snapshot_event(job: Job) -> ProgressEvent:
 
 
 class StartJob:
-    """Create a job from the current video, clip settings and style, if the disk has room."""
+    """Create a job from the current video, clip settings, style and captions, if there is room."""
 
     def __init__(
         self,
@@ -70,8 +73,10 @@ class StartJob:
         folders: JobFolders,
         worker: JobWorker,
         styles: StyleRepository,
+        captions: CaptionRepository,
+        caption_job: CaptionService,
     ) -> None:
-        """Wire the stores, the disk check, the folders and the worker."""
+        """Wire the stores, the disk check, the folders, the worker and the caption job."""
         self._sources = sources
         self._settings = settings
         self._jobs = jobs
@@ -80,12 +85,15 @@ class StartJob:
         self._folders = folders
         self._worker = worker
         self._styles = styles
+        self._captions = captions
+        self._caption_job = caption_job
 
     def execute(self) -> Job:
         """Validate, estimate disk space, store the job and hand it to the worker.
 
         Raises:
-            JobError: `NO_SOURCE`, `NO_SETTINGS`, `JOB_RUNNING` or `NOT_ENOUGH_SPACE`.
+            JobError: `NO_SOURCE`, `NO_SETTINGS`, `JOB_RUNNING`, `CAPTIONS_RUNNING` or
+                `NOT_ENOUGH_SPACE`.
         """
         source = self._sources.current()
         if source is None or not source.is_clippable or not source.duration_seconds:
@@ -97,6 +105,15 @@ class StartJob:
             raise JobError(JobErrorCode.JOB_RUNNING)
         total = whole_seconds(source.duration_seconds)
         ranges = clips_of(settings, total)
+        style = self._styles.current(source.id) or ClipStyle()
+        session = self._captions.current()
+        if session is not None and session.status.is_active:
+            if belongs_to(session, source) and style.captions.is_on:
+                raise JobError(JobErrorCode.CAPTIONS_RUNNING)
+            # Captions nobody is waiting for any more must not hold up the clips.
+            self._caption_job.cancel()
+        # Outdated captions do not fit these clips, so such a job is made without words.
+        words = usable_captions(session, source, ranges) if style.captions.is_on else None
         keep = self._app_settings.keep_downloads()
         key = cache_key(source.youtube_video_id, source.url or "")
         cached = (
@@ -119,10 +136,16 @@ class StartJob:
             settings=settings,
             download_mode=mode,
             keep_downloads=keep,
-            style=self._styles.current(source.id) or ClipStyle(),
+            style=style,
             created_at=datetime.now(UTC).isoformat(),
             clips=[
-                ClipJob(id=uuid.uuid4().hex, job_id=job_id, position=number, clip=clip)
+                ClipJob(
+                    id=uuid.uuid4().hex,
+                    job_id=job_id,
+                    position=number,
+                    clip=clip,
+                    captions=words.lines_of(number) if words else (),
+                )
                 for number, clip in enumerate(ranges, start=1)
             ],
         )

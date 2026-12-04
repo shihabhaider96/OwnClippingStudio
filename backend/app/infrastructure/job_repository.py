@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ from app.domain.clip_settings import ClipRange
 from app.domain.download_plan import DownloadMode
 from app.domain.job import ClipJob, ClipStatus, Job, JobStatus, JobStep
 from app.infrastructure import database
+from app.infrastructure.caption_repository import lines_from_data, lines_to_data
 from app.infrastructure.clip_settings_repository import settings_from_json, settings_to_json
 from app.infrastructure.source_repository import source_from_json, source_to_json
 from app.infrastructure.style_repository import style_from_json, style_to_json
@@ -62,7 +64,7 @@ class SqliteJobRepository:
                 )
                 connection.executemany(
                     "INSERT INTO clips (id, job_id, position, status, progress, start_ms, end_ms,"
-                    " output_path, error, step) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " output_path, error, step, captions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     [
                         (
                             clip.id,
@@ -75,6 +77,7 @@ class SqliteJobRepository:
                             clip.output_path,
                             clip.error,
                             None,
+                            json.dumps(lines_to_data(clip.captions), ensure_ascii=False),
                         )
                         for clip in job.clips
                     ],
@@ -176,6 +179,7 @@ class SqliteJobRepository:
                 progress=clip["progress"],
                 output_path=clip["output_path"],
                 error=clip["error"],
+                captions=lines_from_data(json.loads(clip["captions"] or "[]")),
             )
             for clip in clip_rows
         ]
