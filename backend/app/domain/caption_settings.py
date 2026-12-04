@@ -66,6 +66,15 @@ class CaptionLanguage(StrEnum):
         return None if self is CaptionLanguage.AUTO else self.value
 
 
+class CaptionQuality(StrEnum):
+    """Which speech model writes the captions: speed against accuracy."""
+
+    # The "base" model.
+    FAST = "fast"
+    # The "small" model: clearly better for Urdu and Hindi, about three times slower.
+    BETTER = "better"
+
+
 @dataclass(frozen=True, slots=True)
 class CaptionSettings:
     """Everything chosen for captions."""
@@ -77,6 +86,7 @@ class CaptionSettings:
     source: CaptionSource = CaptionSource.AUTO
     language: CaptionLanguage = CaptionLanguage.AUTO
     save_subtitle_file: bool = False
+    quality: CaptionQuality = CaptionQuality.FAST
 
     @property
     def is_on(self) -> bool:

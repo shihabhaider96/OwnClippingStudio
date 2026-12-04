@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,7 +23,7 @@ from app.application.job_runner import JobRunner
 from app.application.job_worker import JobWorker
 from app.application.source_ports import MediaFileInfo
 from app.application.style_preview import StylePreviewService
-from app.domain.caption_settings import CaptionLanguage
+from app.domain.caption_settings import CaptionLanguage, CaptionQuality
 from app.domain.captions import CaptionWord
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode
 from app.domain.crop_path import SubjectSample
@@ -37,6 +39,7 @@ class FakeDownloader:
     """Writes small files instead of downloading."""
 
     def __init__(self) -> None:
+        """Remember what was asked for; tests set the failures."""
         self.sections: list[tuple[str, tuple[int, int]]] = []
         self.full: list[str] = []
         self.error: StepFailedError | None = None
@@ -52,6 +55,7 @@ class FakeDownloader:
         on_progress: ProgressCallback,
         cancel: CancelToken,
     ) -> Path:
+        """Pretend to fetch the sound of a section."""
         cancel.raise_if_cancelled()
         if self.error:
             raise self.error
@@ -70,6 +74,7 @@ class FakeDownloader:
         on_progress: ProgressCallback,
         cancel: CancelToken,
     ) -> Path:
+        """Pretend to fetch a section, or fail as the test asked."""
         cancel.raise_if_cancelled()
         if self.error or self.fail_section_starting == section[0]:
             raise self.error or StepFailedError("unavailable", "gone")
@@ -84,6 +89,7 @@ class FakeDownloader:
     def download_full(
         self, url: str, target_stem: Path, on_progress: ProgressCallback, cancel: CancelToken
     ) -> Path:
+        """Pretend to fetch the whole video."""
         cancel.raise_if_cancelled()
         if self.error:
             raise self.error
@@ -99,17 +105,25 @@ class FakeProbe:
     """Always reports a 1920x1080 video."""
 
     def __init__(self) -> None:
+        """A normal video that a test can reshape."""
         self.size = (1920, 1080)
         self.has_audio = True
+        # Long enough for any clip; a test shortens it to look like a cut-off download.
+        self.duration = 36_000.0
+        self.has_video = True
 
     def probe(self, path: str) -> MediaFileInfo:
-        return MediaFileInfo(100.0, True, self.size[0], self.size[1], has_audio=self.has_audio)
+        """Describe whatever the test configured."""
+        return MediaFileInfo(
+            self.duration, self.has_video, self.size[0], self.size[1], has_audio=self.has_audio
+        )
 
 
 class FakeFinder:
     """Returns canned speaker samples."""
 
     def __init__(self, centers: list[float | None] | None = None) -> None:
+        """Take the speaker positions to report."""
         self.centers: list[float | None] = centers or [0.3, 0.3, 0.3]
         self.calls: list[tuple[Path, float, float, tuple[int, int]]] = []
 
@@ -122,6 +136,7 @@ class FakeFinder:
         on_progress: ProgressCallback,
         cancel: CancelToken,
     ) -> list[SubjectSample]:
+        """Report the canned positions, one every 400 ms."""
         self.calls.append((media, start_offset, length, size))
         return [SubjectSample(i * 400, c) for i, c in enumerate(self.centers)]
 
@@ -130,7 +145,10 @@ class FakeRenderer:
     """Writes the output file; can fail or be cancelled on chosen clips."""
 
     def __init__(self) -> None:
+        """Keep every request so tests can inspect it."""
         self.requests: list[RenderRequest] = []
+        # Raised by every render, for failures no step foresees.
+        self.error: Exception | None = None
         self.fail_on: set[int] = set()
         self.cancel_on: int | None = None
         # This render hangs (like a long FFmpeg run) until it is stopped; `blocked` says it began.
@@ -141,6 +159,9 @@ class FakeRenderer:
     def render(
         self, request: RenderRequest, on_progress: ProgressCallback, cancel: CancelToken
     ) -> None:
+        """Write a stand-in clip, or raise the configured error."""
+        if self.error:
+            raise self.error
         number = len(self.requests) + 1
         self.requests.append(request)
         request.output_path.write_bytes(b"half")
@@ -165,51 +186,67 @@ class FakeAudio:
     """Remembers which sound was cut."""
 
     def __init__(self) -> None:
+        """Remember which pieces were cut."""
         self.calls: list[tuple[Path, float, float]] = []
 
     def extract(
         self, media: Path, start: float, length: float, target: Path, cancel: CancelToken
     ) -> None:
+        """Write a stand-in sound file."""
         self.calls.append((media, start, length))
         target.write_bytes(b"wave")
 
 
 class FakeModel:
-    """A speech model that is "downloaded" at the first use."""
+    """Speech models that are "downloaded" at their first use."""
 
     def __init__(self) -> None:
-        self.ready = False
+        """Nothing is downloaded yet."""
+        self.ready: set[CaptionQuality] = set()
         self.error: StepFailedError | None = None
 
-    def is_ready(self) -> bool:
-        return self.ready
+    def is_ready(self, quality: CaptionQuality) -> bool:
+        """Whether this model counts as downloaded."""
+        return quality in self.ready
 
-    def ensure(self, on_progress: ProgressCallback, cancel: CancelToken) -> Path:
+    def ensure(
+        self, quality: CaptionQuality, on_progress: ProgressCallback, cancel: CancelToken
+    ) -> Path:
+        """Pretend to download the model, or fail as the test asked."""
         if self.error:
             raise self.error
         on_progress(1.0)
-        self.ready = True
-        return Path("model")
+        self.ready.add(quality)
+        return Path(f"model-{quality.value}")
 
 
 class FakeTranscriber:
     """Says "hello world" in every clip; can hang or fail on a chosen call."""
 
     def __init__(self) -> None:
+        """Nothing was opened or heard yet."""
         self.languages: list[CaptionLanguage] = []
+        # One entry per session, so tests can see that a job loads its model once.
+        self.opened: list[Path] = []
+        self.closed = 0
         self.words = [CaptionWord(" hello", 1000, 1400), CaptionWord(" world", 1400, 2000)]
         self.fail_on: int | None = None
         self.block_on: int | None = None
         self.blocked = threading.Event()
 
-    def transcribe(
-        self,
-        audio: Path,
-        model: Path,
-        language: CaptionLanguage,
-        on_progress: ProgressCallback,
-        cancel: CancelToken,
+    @contextmanager
+    def open(self, model: Path, language: CaptionLanguage) -> Iterator[FakeSpeech]:
+        """Count how often a model is loaded and released."""
+        self.opened.append(model)
+        try:
+            yield FakeSpeech(self, language)
+        finally:
+            self.closed += 1
+
+    def hear(
+        self, language: CaptionLanguage, on_progress: ProgressCallback, cancel: CancelToken
     ) -> list[CaptionWord]:
+        """One transcription inside a session."""
         self.languages.append(language)
         number = len(self.languages)
         on_progress(0.5)
@@ -225,6 +262,21 @@ class FakeTranscriber:
         return list(self.words)
 
 
+class FakeSpeech:
+    """A session of the fake transcriber."""
+
+    def __init__(self, owner: FakeTranscriber, language: CaptionLanguage) -> None:
+        """Remember whose session this is."""
+        self._owner = owner
+        self._language = language
+
+    def transcribe(
+        self, audio: Path, on_progress: ProgressCallback, cancel: CancelToken
+    ) -> list[CaptionWord]:
+        """Hand the request to the transcriber that opened this session."""
+        return self._owner.hear(self._language, on_progress, cancel)
+
+
 @dataclass
 class FakeDisk:
     """Free space the test chooses."""
@@ -233,9 +285,11 @@ class FakeDisk:
     same: bool = True
 
     def free_bytes(self, folder: Path) -> int:
+        """The free space the test chose."""
         return self.free
 
     def same_drive(self, first: Path, second: Path) -> bool:
+        """The drive layout the test chose."""
         return self.same
 
 
@@ -246,6 +300,7 @@ class Collector:
     events: list[ProgressEvent] = field(default_factory=list)
 
     def publish(self, event: ProgressEvent) -> None:
+        """Keep the event."""
         self.events.append(event)
 
 
@@ -306,6 +361,7 @@ def make_runtime(engine: Engine, disk: FakeDisk | None = None) -> Runtime:
         FakeOpener(),
         StylePreviewService(engine.downloader, engine.probe, engine.renderer, engine.folders, slot),
         captions,
+        slot,
     )
 
 
@@ -365,6 +421,7 @@ class FakeThumbnails:
     """Writes a tiny file as the picture and remembers what was asked."""
 
     def __init__(self) -> None:
+        """Remember what was made and forgotten."""
         self.made: list[str] = []
         self.asked: list[tuple[float, float]] = []
         self.forgotten: list[str] = []
@@ -373,6 +430,7 @@ class FakeThumbnails:
     def thumbnail(
         self, key: str, video: Path, duration: float, first_fraction: float = 0.5
     ) -> Path | None:
+        """Write a stand-in picture, or none when told to fail."""
         if self.fail:
             return None
         self.made.append(key)
@@ -382,6 +440,7 @@ class FakeThumbnails:
         return path
 
     def forget(self, key: str) -> None:
+        """Remember the key."""
         self.forgotten.append(key)
 
 
@@ -389,7 +448,9 @@ class FakeOpener:
     """Remembers which folder was opened instead of starting Explorer."""
 
     def __init__(self) -> None:
+        """Remember what was opened."""
         self.opened: list[tuple[Path, Path | None]] = []
 
     def open(self, folder: Path, select: Path | None = None) -> None:
+        """Record the request instead of opening Explorer."""
         self.opened.append((folder, select))

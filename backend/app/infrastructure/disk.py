@@ -57,6 +57,8 @@ def _guid(text: str) -> ctypes.Structure:
     """Build a Windows GUID structure from its text form."""
 
     class Guid(ctypes.Structure):
+        """The `GUID` structure of the Windows API."""
+
         _fields_ = (
             ("Data1", ctypes.c_ulong),
             ("Data2", ctypes.c_ushort),

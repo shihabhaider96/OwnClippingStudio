@@ -3,6 +3,7 @@ import type {
   CaptionHighlight,
   CaptionLanguage,
   CaptionPosition,
+  CaptionQuality,
   CaptionSize,
   CaptionSource,
   CaptionTemplate,
@@ -25,6 +26,9 @@ export const CAPTION_HIGHLIGHTS: readonly CaptionHighlight[] = ['yellow', 'green
 
 export const CAPTION_SOURCES: readonly CaptionSource[] = ['auto', 'own']
 
+/** The fast model first, the default. */
+export const CAPTION_QUALITIES: readonly CaptionQuality[] = ['fast', 'better']
+
 /** "Auto detect" first, the default. */
 export const CAPTION_LANGUAGES: readonly CaptionLanguage[] = [
   'auto',
@@ -42,6 +46,7 @@ export const CAPTION_LANGUAGES: readonly CaptionLanguage[] = [
 const JOB_ERROR_CODES = [
   'no_internet',
   'model_download_failed',
+  'disk_full',
   'unavailable',
   'login_required',
   'ytdlp_outdated',

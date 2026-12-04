@@ -8,7 +8,8 @@ export const noCaptions: CaptionsData = {
   revision: 0,
   exists: false,
   outdated: false,
-  modelReady: true,
+  readyModels: ['fast'],
+  quality: 'fast',
   clips: [],
 }
 

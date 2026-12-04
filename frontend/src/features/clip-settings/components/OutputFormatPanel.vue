@@ -102,7 +102,7 @@ const visibleModes = computed(() =>
 
 .output-format__cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(var(--size-option-card-min), 1fr));
   gap: var(--space-3);
 }
 

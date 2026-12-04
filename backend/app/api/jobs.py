@@ -14,8 +14,10 @@ from app.api.schemas import (
     CurrentJobResponse,
     ErrorBody,
     ErrorResponse,
+    JobHistoryResponse,
     JobResponse,
     ProgressEventResponse,
+    StartJobBody,
     StorageResponse,
 )
 from app.api.source import RepositoryDep, SettingsDep
@@ -53,7 +55,10 @@ _STATUS_BY_CODE: dict[JobErrorCode, int] = {
     JobErrorCode.CLIP_NOT_FOUND: 404,
     JobErrorCode.CLIP_NOT_READY: 409,
     JobErrorCode.NOTHING_TO_RETRY: 409,
+    JobErrorCode.BUSY: 409,
 }
+# The history on the Results screen shows this many of the newest jobs.
+_HISTORY_LENGTH = 50
 _KEEP_ALIVE_SECONDS = 15
 
 
@@ -112,6 +117,7 @@ def start_job(
     runtime: RuntimeDep,
     styles: StyleRepoDep,
     captions: CaptionRepoDep,
+    body: StartJobBody | None = None,
 ) -> JobResponse:
     """Start making the clips of the current video with the saved settings, style and captions."""
     # A preview still being made is no longer needed and would only make the clips wait.
@@ -127,8 +133,17 @@ def start_job(
         styles,
         captions,
         runtime.captions,
-    ).execute()
+    ).execute(body.source_id if body else None)
     return JobResponse.from_domain(job, str(runtime.folders.output))
+
+
+@router.get("", response_model=JobHistoryResponse)
+def job_history(jobs: JobsDep, runtime: RuntimeDep) -> JobHistoryResponse:
+    """The newest jobs first, so older clips can be opened again."""
+    folder = str(runtime.folders.output)
+    return JobHistoryResponse(
+        jobs=[JobResponse.from_domain(job, folder) for job in jobs.recent(_HISTORY_LENGTH)]
+    )
 
 
 @router.get("/latest", response_model=CurrentJobResponse)

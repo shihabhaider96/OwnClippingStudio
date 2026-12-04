@@ -29,10 +29,12 @@ NO_CAPTIONS = {
     "source": "auto",
     "language": "auto",
     "save_subtitle_file": False,
+    "quality": "fast",
 }
 
 
 def style_body(source_id: str, **changes: Any) -> dict[str, Any]:
+    """A style as the frontend sends it, with changes."""
     return {
         "source_id": source_id,
         "intro": "hook_text",
@@ -45,6 +47,7 @@ def style_body(source_id: str, **changes: Any) -> dict[str, Any]:
 
 
 def start_preview(client: TestClient, source_id: str, part: str = "intro", **changes: Any) -> Any:
+    """Ask for a preview of one part."""
     return client.post(
         "/api/style/preview", json={"part": part, "style": style_body(source_id, **changes)}
     )
@@ -61,12 +64,14 @@ class HeldRenderer(FakeRenderer):
     """Renders only once it is cancelled or released."""
 
     def __init__(self) -> None:
+        """Start unreleased."""
         super().__init__()
         self.release = False
 
     def render(
         self, request: RenderRequest, on_progress: ProgressCallback, cancel: CancelToken
     ) -> None:
+        """Keep rendering until released or cancelled."""
         self.requests.append(request)
         request.output_path.write_bytes(b"half")
         while not self.release:
@@ -76,12 +81,14 @@ class HeldRenderer(FakeRenderer):
 
 
 def hold_previews(app: FastAPI) -> HeldRenderer:
+    """Make previews wait until the test lets them go."""
     renderer = HeldRenderer()
     app.state.runtime.previews._renderer = renderer
     return renderer
 
 
 def wait_for(condition: Any) -> None:
+    """Wait until the condition holds."""
     deadline = time.monotonic() + 5
     while not condition():
         assert time.monotonic() < deadline, "timed out"
@@ -90,6 +97,7 @@ def wait_for(condition: Any) -> None:
 
 @pytest.fixture
 def source_id(client: TestClient) -> Iterator[str]:
+    """A chosen video with three clips."""
     yield prepare(client, clip_count=3)
 
 

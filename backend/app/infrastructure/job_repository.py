@@ -105,6 +105,19 @@ class SqliteJobRepository:
         finally:
             connection.close()
 
+    def recent(self, limit: int | None = None) -> list[Job]:
+        """Return the newest jobs first; every job when `limit` is `None`."""
+        connection = database.connect(self._db_path)
+        try:
+            rows = connection.execute(
+                "SELECT * FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                # SQLite reads a negative limit as "no limit".
+                (-1 if limit is None else limit,),
+            ).fetchall()
+            return [self._load(connection, row) for row in rows]
+        finally:
+            connection.close()
+
     def active(self) -> list[Job]:
         """Return the jobs that still have work to do, oldest first."""
         connection = database.connect(self._db_path)

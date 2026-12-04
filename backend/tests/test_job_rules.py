@@ -143,9 +143,11 @@ class Clock:
     """A clock the test moves by hand."""
 
     def __init__(self) -> None:
+        """Start at an arbitrary moment."""
         self.now = 100.0
 
     def __call__(self) -> float:
+        """The current fake time."""
         return self.now
 
 

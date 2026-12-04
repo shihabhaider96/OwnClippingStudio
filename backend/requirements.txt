@@ -1,6 +1,8 @@
 fastapi==0.165.0
 uvicorn==0.55.0
-yt-dlp==2026.11.23
+# The one package that is not pinned exactly: sites change often, so a yt-dlp updated from the app
+# must never be downgraded again. The `default` extra includes yt-dlp-ejs (needed for YouTube).
+yt-dlp[default]>=2026.11.23
 mediapipe==1.2.3
 numpy==2.5.5
 opencv-contrib-python==5.1.0.95

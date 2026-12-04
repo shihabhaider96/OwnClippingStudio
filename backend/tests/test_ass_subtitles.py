@@ -32,6 +32,7 @@ HINDI = "हिन्दी की किताब पढ़ें"
 
 
 def spoken(text: str, start: int = 1000, each: int = 400) -> CaptionLine:
+    """A caption line whose words follow each other evenly."""
     return CaptionLine(
         tuple(
             CaptionWord(word, start + i * each, start + (i + 1) * each)
@@ -41,6 +42,7 @@ def spoken(text: str, start: int = 1000, each: int = 400) -> CaptionLine:
 
 
 def settings(template: CaptionTemplate, **changes: object) -> CaptionSettings:
+    """Caption settings of one look, with changes."""
     return replace(CaptionSettings(template=template), **changes)  # type: ignore[arg-type]
 
 
@@ -50,16 +52,19 @@ def pictures(
     size: tuple[int, int] = SIZE,
     hook_ms: int = 0,
 ) -> list[CaptionPicture]:
+    """What is on screen for these lines."""
     metrics = LibassMetrics(BundledFontMetrics())
     return caption_pictures(lines, chosen, size, 30000, hook_ms, metrics)
 
 
 def ass(lines: list[CaptionLine], chosen: CaptionSettings, hook_ms: int = 0) -> str:
+    """The subtitle document for these lines."""
     metrics = LibassMetrics(BundledFontMetrics())
     return build_ass(pictures(lines, chosen, hook_ms=hook_ms), SIZE, chosen, metrics)[0]
 
 
 def events(document: str) -> list[str]:
+    """The dialogue lines of a document."""
     return [line for line in document.splitlines() if line.startswith("Dialogue:")]
 
 
@@ -115,6 +120,7 @@ def test_urdu_and_hindi_use_their_own_fonts(text: str, font: Font, family: str) 
 
 
 def rows_of(event: str) -> list[str]:
+    """The text rows of one dialogue line."""
     return event.split("}", 1)[1].split("\\N")
 
 

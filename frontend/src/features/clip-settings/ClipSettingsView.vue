@@ -6,6 +6,7 @@ import AppCard from '@/core/design-system/components/AppCard.vue'
 import EmptyState from '@/core/design-system/components/EmptyState.vue'
 import InfoHint from '@/core/design-system/components/InfoHint.vue'
 import SectionHeader from '@/core/design-system/components/SectionHeader.vue'
+import SummaryNote from '@/core/design-system/components/SummaryNote.vue'
 import SegmentedSelector from '@/core/design-system/components/SegmentedSelector.vue'
 import SwitchField from '@/core/design-system/components/SwitchField.vue'
 import { formatTime } from '@/core/utils/time'
@@ -164,7 +165,7 @@ const shortLastSeconds = computed(() => {
         <InfoHint v-if="store.saveError" tone="error">
           {{ t('clipSettings.errors.saveTitle') }} {{ t(`clipSettings.errors.${store.saveError}`) }}
         </InfoHint>
-        <p class="clip-settings__summary" role="status">{{ summary }}</p>
+        <SummaryNote>{{ summary }}</SummaryNote>
       </template>
     </template>
     <template #preview>
@@ -186,13 +187,6 @@ const shortLastSeconds = computed(() => {
 .clip-settings__mode-hint {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
-}
-
-.clip-settings__summary {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-  font-weight: var(--font-weight-semibold);
 }
 
 .clip-settings__preview {

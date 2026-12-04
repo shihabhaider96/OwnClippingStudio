@@ -2,6 +2,161 @@
 
 Task reports, newest first.
 
+## Task 9: polish and testing  (2026-12-04)
+
+### Summary
+The whole app was audited against the code, UX and performance rules, the old known issues were worked through,
+and the new features were added: caption quality choice, a Settings panel (yt-dlp, Deno, temporary files), a job
+history, better keyboard and screen reader support and a new README. Real edge-case runs and a browser walk found seven bugs; all are
+fixed and were run again.
+Checks: backend ruff, ruff format, mypy and pytest (984) pass; frontend lint, type-check, test (436), build and
+`story:build` (59 stories, 213 variants) pass.
+
+### What was implemented
+**1. Audit fixes**
+- Raw sizes in `AppShell`, `VideoPlayerPanel`, `CaptionEditorPanel`, `OutputFormatPanel` and `ResultsView` became
+  tokens (new tokens in `tokens.css`).
+- Visually hidden text is one utility class (`base.css`) instead of per-component CSS.
+- The clip time range on Results was built in code; it is now a text in `en.json`.
+- The summary paragraphs of the Clips and Style screens became the `SummaryNote` component.
+- Missing stories added: `ConfirmDialogPanel`, `VideoPlayerPanel`, `ModalPanel`, `ModalDialog`, `SummaryNote`,
+  `StepScreen`, `SettingsPanel`, `SettingsButton`, `JobHistoryList`. `AppShell`, `BackendStatus` and the four screens
+  now show their states in light and dark (`story/stubBackend.ts`, `story/StoryScenario.vue`).
+- Missing comments added: the `ApiError` constructor and 110 test helpers and fakes.
+- Manual clip fields overlapped (an input was wider than its field); fixed in `TextField`.
+- The browser asked for an icon file that does not exist (a 404 on every load).
+- One primary button per screen was already true. A confirmation dialog has its own, as a separate layer.
+
+**2. Old known issues:** fixed are the job history, orphan thumbnails, the model loaded once per clip, killing only
+the Python process, cancelling a real link download, the missing Deno check, the single Source story, and the
+browser, keyboard and playback checks that had not been done. The rest are listed in README.md under "Limitations".
+
+**3. Caption quality:** "Fast (base)" (default) and "Better for Urdu and Hindi (small)", with a one-line helper.
+The small model (486 MB) is downloaded once with size and SHA-256 check and progress; free space is checked first.
+One speech process per caption job loads the model once. Migration `0007`.
+
+**5. yt-dlp:** Settings panel with the version, "Update yt-dlp" and the Deno status; Deno check in
+`check-tools.ps1`; `requirements.txt` says `yt-dlp[default]>=2026.11.23`, so an update is never undone. The
+`default` extra adds `yt-dlp-ejs`.
+
+**6. Housekeeping:** "Your jobs" on Results (the newest 50, open their clips); leftovers (temp files, orphan
+thumbnails, unfinished model files) are removed at startup; "Clear temporary files" shows the size and what it
+freed, with kept downloads only when ticked. Refused while a job or captions are running.
+
+**7. Accessibility:** skip link, one hidden `h1` per screen, page title and focus move on a step change, focus is
+kept after delete, cancel and retry, clip buttons are named with their clip number, switches are named by their
+label only, the player video has a name.
+
+**Two tabs:** a tab that becomes visible reads the video and the jobs again; starting a job for a video that was
+changed elsewhere is refused.
+
+### Real test results (item 4)
+Test backend on port 8765 with temporary data and output folders; Vite on 5199 for the browser runs.
+
+| Case | Result |
+|---|---|
+| 3-hour local file | 3 clips of 30 s deep in the file in 17 s; 100-clip job cancelled cleanly (no process or temp file left) |
+| Finished live stream (YouTube, 3 h 54 min, 4K) | read in 6 s; 2 clips at 3 h 30 min, Follow the person with intro and outro, 153 s |
+| Live now / upcoming stream | blocked / "not started" |
+| No audio | all tried modes and styles work; captions end with no lines |
+| Vertical source, and a phone video with a rotation flag | only "Original"; styled output upright 720x1280 |
+| 4K source | 15 s clip: original (stays 4K) 26 s, follow 11 s, fit with blur 11 s |
+| Very short video | 4 s works. **Bug:** 0.5 s was accepted with a dead "Next"; now not clippable, with the reason |
+| Link removed mid-job | remaining clips "unavailable"; retry works when it is back |
+| Connection lost mid-job (local video site stopped) | **Bug:** "unknown error"; now "no internet"; retry works |
+| Connection silent mid-job | **Bug:** the job stayed "downloading" for ever; now fails after about 30 s |
+| Connection silent halfway through a clip | **Bug:** "no video"; now "the download ended before the clip did" |
+| Disk almost full | a job that cannot fit is refused before it starts (real check); a drive filling up mid-job was tested with fakes only |
+| Backend closed and restarted mid-job and mid-captions | both continue |
+| Only the Python process killed (interpreter, and the venv launcher) | FFmpeg and the speech process end with it; the job resumes at the next start |
+| Two tabs | both follow the same job; a deletion and a new video reach the other tab; a stale job request is refused |
+| Cancel during a real section download | yt-dlp and its FFmpeg gone, no temp file |
+| "Update yt-dlp" | works (already newest). **Bug:** offline it reported success; now "no internet" |
+| Captions, YouTube link | both models; "Better" got a ship's name closer than "Fast" |
+| Captions, 4 x 30 s synthetic speech | Fast 72 s, Better 190 s; one model load per job; below normal priority |
+| Keyboard walk of every screen in Chromium | all controls reachable and named, visible focus, dialogs return focus; no problems after the fixes |
+
+### Files created
+- Backend: `app/api/maintenance.py`, `app/application/maintenance.py`, `app/infrastructure/process_group.py`,
+  `app/infrastructure/migrations/0007_caption_quality.sql`, `tests/test_maintenance_api.py`,
+  `tests/test_ytdlp_update.py`.
+- Frontend: `core/api/maintenanceClient.ts` (+ test), `core/design-system/useModalDialog.ts`,
+  `core/design-system/story/{StoryScenario.vue,stubBackend.ts}`, `components/{ModalDialog,ModalPanel,SummaryNote}.vue`
+  and their stories, `ConfirmDialogPanel.story.vue`, `VideoPlayerPanel.story.vue`, `core/utils/{focus,tabVisibility}.ts`,
+  `features/settings/` (store, panel, button, stories, test), `features/results/components/JobHistoryList.vue`
+  (+ story, test), `features/shell/StepScreen.story.vue`.
+
+### Files changed
+Backend `app/` (API, caption, job and result use cases, domain rules for captions, source, disk and tools, FFmpeg,
+yt-dlp, whisper, process and repository adapters, `config.py`, `main.py`, `runtime.py`), `requirements.txt` and the
+matching tests (docstrings in most). Frontend: `App.vue`, API clients, design-system components and tokens,
+captions, clip settings, results, source, style and health features with their stories and tests, `en.json`,
+`index.html`, `vite.config.ts`. Scripts: `check-tools.ps1`, `start.ps1`. `README.md` rewritten, `CLAUDE.md`.
+Removed: `features/results/story/ResultsScenario.vue` (replaced by the shared `StoryScenario.vue`).
+
+### Design decisions
+- Child programs are put in a Windows job object, so they cannot outlive the app however it ends. Explorer is
+  started outside it.
+- FFmpeg gets its own network time limit (`-rw_timeout`), because yt-dlp's socket timeout does not reach it.
+- A speech process stays alive for a whole caption job and answers one request per clip.
+- Clearing temporary files and updating yt-dlp take the same heavy slot as jobs, so they never run under one.
+- `OWNCLIPPING_PORT` moves the backend and the Vite proxy; `start.ps1` stops with an explanation when a port is
+  taken and Vite no longer moves to another port by itself.
+
+### How to test (step by step on the PC)
+1. Close the app, run `.\scripts\check-tools.ps1` (Deno must be listed), then `.\scripts\start.ps1`.
+2. Open Settings in the top bar: version, Deno, "Update yt-dlp", "Clear temporary files".
+3. Choose a video, make 2 clips. On Results make more clips, then open the earlier job under "Your jobs".
+4. On Style choose captions, "Better for Urdu and Hindi (small)", "Write captions" (about 490 MB the first time).
+   Use a real Urdu or Hindi recording and compare with "Fast (base)".
+5. Put the mouse away: Tab from the top (first stop "Skip to content") through all four steps.
+6. Open two tabs; change the video in one and switch to the other.
+7. During a job, end the `python.exe` processes of the app in Task Manager; check no `ffmpeg.exe` stays; start again.
+8. Once: press "Use a file from my PC" and "Open folder" (not automated), and turn Wi-Fi off during a link job.
+
+### Known issues / limitations
+- All remaining product limitations are in README.md under "Limitations".
+- Not tested for real: a drive filling up during a job (fakes only); unplugging the network (a local video site was
+  stopped or silenced instead); a YouTube video removed during a job (same local site); the native file dialog and
+  opening Explorer; Narrator or NVDA (only Chromium's accessibility tree was checked); seeking in the embedded
+  YouTube player; tab switching (the browser event was sent by the test).
+- Urdu and Hindi recognition quality was not measured with a real recording.
+- The tests ran "Update yt-dlp" on the project's own venv (nothing newer to install), and installing the new
+  requirements added `yt-dlp-ejs` and the other packages of the `default` extra to it.
+- Your `data\jobs.db` was not touched; it gets migration `0007` at the next start.
+- The test folders are still on disk (about 2.7 GB, safe to delete):
+  `C:\Users\Lenovo\AppData\Local\Temp\claude\s\085991202323\scratchpad\real`. A safety check of the coding tool
+  refused a file removal during the run, so deleting them is left to you.
+
+### The whole app (final summary)
+OwnClipping Studio runs on this PC only (FastAPI on 127.0.0.1, Vue in the browser) and turns a link or a local file
+into short clips in four steps:
+1. **Source:** title, length and picture are read without downloading; local files are used in place.
+2. **Clips:** auto split or manual timeline; original, fit with blur, follow the person or center crop.
+3. **Style:** intro and outro templates and captions (Whisper on this PC, typed, or none; five looks, editor,
+   `.srt`, Urdu and Hindi drawing), with a rendered preview.
+4. **Results:** one heavy job at a time with live progress, cancel, retry, resume after a restart, play, download,
+   delete, open folder and a job history.
+Only the needed sections of a link are downloaded (the whole video once when that is cheaper), disk space is checked
+first, and everything is free and open source. State lives in SQLite (7 migrations); rules ported from the Android
+app are pure Python in `domain/`, tested with the same cases.
+
+### Suggested commit message
+```
+feat: polish and testing: caption quality, settings panel, job history, accessibility and edge-case fixes
+
+- "Better for Urdu and Hindi (small)" model; one model load per caption job
+- yt-dlp version and update, Deno check; temporary file cleanup; job history
+- keyboard and screen reader pass; two tabs stay in step
+- fix: silent or lost connections, cut-off downloads, sub-second videos, offline update,
+  FFmpeg surviving a killed backend, overlapping time fields
+- new README with troubleshooting and limitations
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+```
+
+---
+
 ## Task 8: captions on the Style step  (2026-12-04)
 
 ### Summary

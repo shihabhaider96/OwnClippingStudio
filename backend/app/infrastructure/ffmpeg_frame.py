@@ -6,6 +6,7 @@ import subprocess
 
 from app.application.clip_settings_use_cases import PreviewError
 from app.application.preview_ports import StreamLocation
+from app.infrastructure.process import creation_flags, media_threads
 
 _TIMEOUT_SECONDS = 60
 
@@ -16,7 +17,7 @@ def build_frame_command(source: StreamLocation, seconds: float, video_filter: st
     if source.headers:
         header_text = "".join(f"{key}: {value}\r\n" for key, value in source.headers.items())
         command += ["-headers", header_text]
-    command += ["-ss", f"{seconds:.3f}", "-i", source.location]
+    command += ["-threads", str(media_threads()), "-ss", f"{seconds:.3f}", "-i", source.location]
     command += ["-frames:v", "1", "-vf", video_filter]
     command += ["-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "pipe:1"]
     return command
@@ -34,7 +35,11 @@ class FfmpegFrameGrabber:
         command = build_frame_command(source, seconds, video_filter)
         try:
             result = subprocess.run(
-                command, capture_output=True, timeout=_TIMEOUT_SECONDS, check=False
+                command,
+                capture_output=True,
+                timeout=_TIMEOUT_SECONDS,
+                check=False,
+                creationflags=creation_flags(),
             )
         except FileNotFoundError as error:
             raise PreviewError("ffmpeg was not found on PATH.") from error

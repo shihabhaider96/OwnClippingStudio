@@ -15,7 +15,7 @@ def test_health_reports_tools_and_prepares_data_folder(tmp_path: Path) -> None:
     body = response.json()
     assert response.status_code == 200
     assert body["status"] == "ok"
-    assert set(body["tools"]) == {"ffmpeg", "ffprobe", "yt-dlp"}
+    assert set(body["tools"]) == {"ffmpeg", "ffprobe", "yt-dlp", "deno"}
     for tool in body["tools"].values():
         assert set(tool) == {"available", "version", "path"}
     assert settings.db_path.exists()

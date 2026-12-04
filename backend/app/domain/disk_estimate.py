@@ -23,6 +23,21 @@ SAFETY_FACTOR = 1.15
 RESERVE_BYTES = 1024**3
 
 
+# How Windows, FFmpeg, yt-dlp and SQLite say that a drive is full.
+_FULL_DISK_PHRASES = (
+    "no space left on device",
+    "not enough space on the disk",
+    "errno 28",
+    "database or disk is full",
+)
+
+
+def says_disk_full(message: str) -> bool:
+    """True when an error message of a tool means that the drive has no room left."""
+    lowered = message.lower()
+    return any(phrase in lowered for phrase in _FULL_DISK_PHRASES)
+
+
 @dataclass(frozen=True, slots=True)
 class DiskEstimate:
     """How much room a job needs: the temporary download (at its peak) and the finished clips."""

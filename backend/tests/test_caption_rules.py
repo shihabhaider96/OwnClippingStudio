@@ -31,18 +31,22 @@ from app.domain.srt import srt_time, write_srt
 
 
 def word(text: str, start: int, end: int) -> CaptionWord:
+    """One timed word."""
     return CaptionWord(text, start, end)
 
 
 def line(*words: tuple[str, int, int]) -> CaptionLine:
+    """A line from `(text, start, end)` tuples."""
     return CaptionLine(tuple(CaptionWord(*item) for item in words))
 
 
 def one_after_another(texts: list[str], each_ms: int) -> list[CaptionWord]:
+    """Words that follow each other without a pause."""
     return [word(text, i * each_ms, (i + 1) * each_ms) for i, text in enumerate(texts)]
 
 
 def texts_of(lines: list[CaptionLine]) -> list[str]:
+    """The text of every line."""
     return [item.text for item in lines]
 
 
@@ -116,6 +120,7 @@ TYPO = line(("helo", 1000, 1400), ("wrld", 1400, 2000))
 
 
 def times(item: CaptionLine) -> list[tuple[int, int]]:
+    """Start and end of every word of a line."""
     return [(w.start_ms, w.end_ms) for w in item.words]
 
 

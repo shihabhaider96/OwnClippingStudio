@@ -24,6 +24,7 @@ const dto = {
     highlight: 'yellow',
     source: 'auto',
     language: 'auto',
+    quality: 'fast',
     save_subtitle_file: true,
   },
 }

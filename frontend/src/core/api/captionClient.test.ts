@@ -16,7 +16,8 @@ const dto = {
   revision: 4,
   exists: true,
   outdated: false,
-  model_ready: true,
+  ready_models: ['fast'],
+  quality: 'fast',
   clips: [{ clip_number: 1, length_ms: 30000, lines: [{ start_ms: 0, end_ms: 900, text: 'Hi' }] }],
 }
 
@@ -55,7 +56,7 @@ describe('captionClient', () => {
       clipCount: 2,
       percent: 20,
     })
-    expect(captions.modelReady).toBe(true)
+    expect(captions.readyModels).toEqual(['fast'])
     expect(captions.clips[0].lines[0]).toEqual({ startMs: 0, endMs: 900, text: 'Hi' })
   })
 

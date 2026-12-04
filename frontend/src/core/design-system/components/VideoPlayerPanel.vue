@@ -34,7 +34,15 @@ defineEmits<{
         </svg>
       </IconButton>
     </div>
-    <video v-if="src" class="player-panel__video" :src="src" controls autoplay playsinline />
+    <video
+      v-if="src"
+      class="player-panel__video"
+      :src="src"
+      :aria-label="title"
+      controls
+      autoplay
+      playsinline
+    />
   </div>
 </template>
 
@@ -64,7 +72,7 @@ defineEmits<{
 .player-panel__video {
   display: block;
   inline-size: 100%;
-  max-block-size: 70vh;
+  max-block-size: var(--size-media-block-max);
   border-radius: var(--radius-md);
   background: var(--color-scrim);
 }

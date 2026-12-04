@@ -20,6 +20,7 @@ class Reader:
     """Canned metadata reader: a one hour video."""
 
     def read(self, url: str) -> dict[str, Any]:
+        """Metadata of an hour-long video."""
         return {
             "title": "My Talk",
             "duration": 3600,
@@ -34,6 +35,7 @@ class Probe:
     """Canned file probe."""
 
     def probe(self, path: str) -> MediaFileInfo:
+        """Every file is a landscape minute."""
         return MediaFileInfo(60.0, True, 1920, 1080)
 
 

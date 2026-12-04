@@ -1,22 +1,32 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { MAIN_CONTENT_ID } from '@/core/utils/focus'
+
+defineProps<{
+  /** Name of the screen, read by screen readers as its main heading. */
+  heading?: string
+}>()
 
 const { t } = useI18n()
 </script>
 
 <template>
   <div class="app-shell">
-    <a class="app-shell__skip" href="#main-content">{{ t('app.skipToContent') }}</a>
+    <a class="app-shell__skip visually-hidden-until-focus" :href="`#${MAIN_CONTENT_ID}`">
+      {{ t('app.skipToContent') }}
+    </a>
     <header class="app-shell__top">
       <div class="app-shell__brand"><slot name="brand" /></div>
       <div class="app-shell__steps"><slot name="steps" /></div>
       <div class="app-shell__tools"><slot name="tools" /></div>
     </header>
     <main
-      id="main-content"
+      :id="MAIN_CONTENT_ID"
+      tabindex="-1"
       class="app-shell__content"
       :class="{ 'app-shell__content--split': $slots.preview }"
     >
+      <h1 v-if="heading" class="visually-hidden">{{ heading }}</h1>
       <div class="app-shell__settings"><slot name="settings" /></div>
       <aside v-if="$slots.preview" class="app-shell__preview"><slot name="preview" /></aside>
     </main>
@@ -28,15 +38,7 @@ const { t } = useI18n()
 .app-shell {
   display: grid;
   grid-template-rows: auto 1fr auto;
-  min-height: 100vh;
-}
-
-.app-shell__skip:not(:focus) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  min-height: var(--size-screen-min);
 }
 
 .app-shell__skip {
@@ -80,6 +82,12 @@ const { t } = useI18n()
   margin: 0 auto;
   padding: var(--space-6) var(--space-5);
   align-content: start;
+}
+
+/* The content gets focus after a step change so screen readers start there; a ring around the
+   whole page would say nothing. */
+.app-shell__content:focus {
+  outline: none;
 }
 
 .app-shell__settings,

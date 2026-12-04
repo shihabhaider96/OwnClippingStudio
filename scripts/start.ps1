@@ -10,6 +10,22 @@ $backend = Join-Path $root 'backend'
 $frontend = Join-Path $root 'frontend'
 $venvPython = Join-Path $backend '.venv\Scripts\python.exe'
 $appUrl = 'http://localhost:5173'
+# The backend and the Vite proxy read the same variable.
+$backendPort = if ($env:OWNCLIPPING_PORT) { [int]$env:OWNCLIPPING_PORT } else { 8000 }
+
+<# Stops with an explanation when another program already listens on a port the app needs. #>
+function Assert-PortFree([int]$port) {
+    $listener = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if (-not $listener) { return }
+    $owner = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
+    Write-Host "Port $port is already used by $($owner.ProcessName) (process $($listener.OwningProcess))." -ForegroundColor Yellow
+    Write-Host 'Is the app already running? Close it first. See "Ports in use" in README.md.'
+    exit 1
+}
+
+Assert-PortFree $backendPort
+Assert-PortFree 5173
 
 & (Join-Path $PSScriptRoot 'check-tools.ps1')
 if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -55,7 +71,7 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 $backendProcess = $null
 $frontendProcess = $null
 try {
-    Write-Host 'Starting backend on http://127.0.0.1:8000 ...'
+    Write-Host "Starting backend on http://127.0.0.1:$backendPort ..."
     $backendProcess = Start-Process -FilePath $venvPython -ArgumentList '-m', 'app' `
         -WorkingDirectory $backend -NoNewWindow -PassThru
     Write-Host "Starting frontend on $appUrl ..."

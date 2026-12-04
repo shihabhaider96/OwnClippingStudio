@@ -6,7 +6,8 @@ from collections.abc import Callable
 
 from app.domain.tools import ToolStatus
 
-TOOL_NAMES = ("ffmpeg", "ffprobe", "yt-dlp")
+# Deno is the JavaScript runtime yt-dlp needs to read YouTube.
+TOOL_NAMES = ("ffmpeg", "ffprobe", "yt-dlp", "deno")
 
 ToolProbe = Callable[[str], ToolStatus]
 

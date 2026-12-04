@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
@@ -16,6 +15,7 @@ from app.domain.vertical_framing import (
     OUTPUT_WIDTH,
     fixed_crop_center,
 )
+from app.infrastructure.process import media_threads
 
 CRF = 20
 PRESET = "veryfast"
@@ -33,9 +33,15 @@ _MICROSECONDS = 1_000_000
 _COMMAND_START = ("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y")
 
 
-def render_threads() -> int:
-    """Threads for FFmpeg: all cores but one, so the PC stays usable."""
-    return max(1, (os.cpu_count() or 2) - 1)
+def _command_start() -> list[str]:
+    """The common first arguments, with the filters limited to the same threads as the encoder."""
+    threads = str(media_threads())
+    return [*_COMMAND_START, "-filter_threads", threads, "-filter_complex_threads", threads]
+
+
+def _input_threads() -> list[str]:
+    """Limits the decoder; must stand before `-i`."""
+    return ["-threads", str(media_threads())]
 
 
 def window_pixels(width: int, height: int) -> int:
@@ -125,7 +131,8 @@ def build_render_command(
     passed inline, or as a file (`-/vf`, FFmpeg 7+) when it is very long.
     """
     return [
-        *_COMMAND_START,
+        *_command_start(),
+        *_input_threads(),
         *["-ss", f"{request.start_offset:.3f}", "-i", str(request.input_path)],
         *["-t", f"{request.length:.3f}"],
         *["-/vf" if filter_is_file else "-vf", filter_arg],
@@ -143,7 +150,8 @@ def build_styled_command(
     longer than the clip. `audio_label` names the graph's sound; `None` keeps the clip's own.
     """
     return [
-        *_COMMAND_START,
+        *_command_start(),
+        *_input_threads(),
         *["-ss", f"{request.start_offset:.3f}", "-t", f"{request.length:.3f}"],
         *["-i", str(request.input_path)],
         *["-/filter_complex" if graph_is_file else "-filter_complex", graph_arg],
@@ -158,7 +166,7 @@ def encode_arguments(request: RenderRequest) -> list[str]:
     return [
         *["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"],
         *["-c:a", "aac", "-b:a", AUDIO_BITRATE],
-        *["-movflags", "+faststart", "-threads", str(render_threads())],
+        *["-movflags", "+faststart", "-threads", str(media_threads())],
         *["-f", "mp4", "-progress", "pipe:1", "-nostats", str(request.output_path)],
     ]
 
@@ -176,6 +184,7 @@ def build_sampling_command(
     return [
         "ffmpeg",
         *["-hide_banner", "-loglevel", "error", "-nostdin"],
+        *_input_threads(),
         *["-ss", f"{start_offset:.3f}", "-i", str(media), "-t", f"{length:.3f}"],
         *["-vf", f"fps={fps:g},scale={size[0]}:{size[1]}", "-pix_fmt", "rgb24"],
         *["-f", "rawvideo", "pipe:1"],

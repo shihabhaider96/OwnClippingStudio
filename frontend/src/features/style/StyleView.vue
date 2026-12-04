@@ -8,6 +8,7 @@ import ConfirmDialog from '@/core/design-system/components/ConfirmDialog.vue'
 import EmptyState from '@/core/design-system/components/EmptyState.vue'
 import InfoHint from '@/core/design-system/components/InfoHint.vue'
 import SectionHeader from '@/core/design-system/components/SectionHeader.vue'
+import SummaryNote from '@/core/design-system/components/SummaryNote.vue'
 import { useCaptionStore } from '@/features/captions/captionStore'
 import CaptionEditorDialog from '@/features/captions/components/CaptionEditorDialog.vue'
 import CaptionSection from '@/features/captions/components/CaptionSection.vue'
@@ -195,7 +196,7 @@ async function createWithoutCaptions(): Promise<void> {
         <InfoHint v-if="store.saveError" tone="error">
           {{ t('style.errors.saveTitle') }} {{ t(`style.errors.${store.saveError}`) }}
         </InfoHint>
-        <p class="style-view__summary" role="status">{{ summary }}</p>
+        <SummaryNote>{{ summary }}</SummaryNote>
         <CaptionEditorDialog
           :open="editing"
           :clips="captions.data?.clips ?? []"
@@ -232,12 +233,3 @@ async function createWithoutCaptions(): Promise<void> {
     </template>
   </StepScreen>
 </template>
-
-<style scoped>
-.style-view__summary {
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-  font-weight: var(--font-weight-semibold);
-}
-</style>

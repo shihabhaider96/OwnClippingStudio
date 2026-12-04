@@ -22,6 +22,7 @@ export const SOURCE_ERROR_CODES = [
   'file_not_found',
   'not_a_video',
   'update_failed',
+  'busy',
   'unknown',
   BACKEND_UNREACHABLE,
 ] as const
@@ -106,6 +107,27 @@ export const useSourceStore = defineStore('source', () => {
     }
   }
 
+  /**
+   * Takes over a video that was chosen or removed in another tab. Nothing is shown while it is
+   * read, and nothing changes while this tab is busy itself or the video is still the same.
+   */
+  async function sync(): Promise<void> {
+    if (isBusy.value) return
+    const id = requestCounter
+    let current: SourceInfo | null
+    try {
+      current = await fetchCurrentSource()
+    } catch (caught) {
+      console.warn('Video not read again', caught)
+      return
+    }
+    if (id !== requestCounter || current?.id === source.value?.id) return
+    source.value = current
+    linkDraft.value = current?.kind === 'link' ? (current.url ?? '') : ''
+    phase.value = current ? 'ready' : 'idle'
+    error.value = null
+  }
+
   /** Reads the metadata of a pasted link (nothing is downloaded). Empty text is ignored. */
   async function submitLink(text: string): Promise<void> {
     const trimmed = text.trim()
@@ -174,6 +196,7 @@ export const useSourceStore = defineStore('source', () => {
     streamRunning,
     canContinue,
     restore,
+    sync,
     submitLink,
     pickFile,
     clear,

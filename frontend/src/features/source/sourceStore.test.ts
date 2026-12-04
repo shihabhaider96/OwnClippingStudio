@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/core/api/client'
 import * as client from '@/core/api/sourceClient'
 import type { SourceInfo } from '@/core/api/sourceClient'
@@ -30,6 +30,28 @@ function makeSource(overrides: Partial<SourceInfo> = {}): SourceInfo {
     ...overrides,
   }
 }
+
+describe('sourceStore in two tabs', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+  afterEach(() => vi.restoreAllMocks())
+
+  it('takes over a video chosen in another tab and its removal', async () => {
+    const read = vi.spyOn(client, 'fetchCurrentSource').mockResolvedValue(null)
+    const store = useSourceStore()
+    await store.restore()
+    const other = { id: 'other', kind: 'link', url: 'https://a.com/o' } as client.SourceInfo
+    read.mockResolvedValue(other)
+    await store.sync()
+    expect([store.source?.id, store.linkDraft, store.phase]).toEqual([
+      'other',
+      'https://a.com/o',
+      'ready',
+    ])
+    read.mockResolvedValue(null)
+    await store.sync()
+    expect([store.source, store.phase]).toEqual([null, 'idle'])
+  })
+})
 
 describe('sourceStore', () => {
   beforeEach(() => {

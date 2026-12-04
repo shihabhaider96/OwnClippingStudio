@@ -23,16 +23,20 @@ from app.application.job_ports import (
     StepFailedError,
     SubjectFinder,
 )
-from app.application.source_ports import MediaProbe
+from app.application.source_ports import MediaFileInfo, MediaProbe
 from app.domain.clip_naming import file_name
 from app.domain.clip_settings import OutputMode, whole_seconds
 from app.domain.crop_path import CropPath, plan_crop_path
 from app.domain.download_plan import padded_range
 from app.domain.job import ClipJob, Job, JobStep
 from app.domain.part_numbering import PartNumbering
+from app.domain.source import SourceError
 from app.domain.srt import write_srt
 from app.domain.style_timeline import StyleTimeline
 from app.domain.vertical_framing import crop_window_fraction, position_to_offset
+
+# A video may end this much before the clip does (rounded durations) before it counts as cut off.
+_SHORT_TOLERANCE_SECONDS = 3.0
 
 
 @dataclass(slots=True)
@@ -89,6 +93,8 @@ class AcquireMedia:
         """Point the context at the media and measure its picture size."""
         clip = context.clip.clip
         if context.full_media is not None:
+            if not context.full_media.is_file():
+                raise StepFailedError("file_missing", str(context.full_media))
             context.input_path = context.full_media
             context.start_offset = float(clip.start)
         else:
@@ -103,12 +109,32 @@ class AcquireMedia:
             context.input_path = path
             # The section starts exactly at `section[0]` (yt-dlp cuts at the requested time).
             context.start_offset = float(clip.start - section[0])
-        info = self._probe.probe(str(context.input_path))
+        info = self._inspect(context.input_path)
+        needed = context.start_offset + clip.length
+        # A connection lost halfway can leave a download that ends too early, sometimes before its
+        # first picture. A file from this PC with an unknown length (zero) is given a chance.
+        fresh = context.full_media is None
+        if info.duration_seconds < needed - _SHORT_TOLERANCE_SECONDS and (
+            fresh or info.duration_seconds > 0
+        ):
+            detail = f"{info.duration_seconds:.1f} s of {needed:.1f} s: {context.input_path}"
+            raise StepFailedError("video_too_short", detail)
         if not info.has_video or not info.width or not info.height:
             raise StepFailedError("no_video", str(context.input_path))
         context.size = (info.width, info.height)
         context.has_audio, context.frame_rate = info.has_audio, info.frame_rate
         progress(1.0)
+
+    def _inspect(self, path: Path) -> MediaFileInfo:
+        """Look inside the media.
+
+        Raises:
+            StepFailedError: `no_video` when it cannot be read at all.
+        """
+        try:
+            return self._probe.probe(str(path))
+        except SourceError as error:
+            raise StepFailedError("no_video", error.detail) from error
 
 
 class FindSpeaker:

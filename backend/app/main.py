@@ -8,10 +8,11 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
-from app.api import captions, clip_settings, health, jobs, source, style
+from app.api import captions, clip_settings, health, jobs, maintenance, source, style
 from app.application.clip_settings_use_cases import PreviewError
 from app.application.job_use_cases import ResumeJobs
-from app.config import HOST, PORT, Settings, load_settings
+from app.application.maintenance import DataFolders, RemoveStaleFiles
+from app.config import HOST, Settings, load_settings, server_port
 from app.domain.caption_job import CaptionError
 from app.domain.clip_settings import SettingsError
 from app.domain.clip_style import StyleError
@@ -19,6 +20,8 @@ from app.domain.job import JobError
 from app.domain.source import SourceError
 from app.infrastructure import database
 from app.infrastructure.job_repository import SqliteJobRepository
+from app.infrastructure.process_group import end_children_with_this_process
+from app.infrastructure.source_repository import SqliteSourceRepository
 from app.runtime import Runtime, build_runtime
 
 _SHUTDOWN_GRACE_SECONDS = 2
@@ -39,7 +42,10 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
             database.migrate(connection)
         finally:
             connection.close()
-        ResumeJobs(SqliteJobRepository(resolved.db_path), engine.worker, engine.folders).execute()
+        job_store = SqliteJobRepository(resolved.db_path)
+        ResumeJobs(job_store, engine.worker, engine.folders).execute()
+        data = DataFolders(engine.folders, resolved.thumbnails_dir, resolved.models_dir)
+        RemoveStaleFiles(job_store, SqliteSourceRepository(resolved.db_path), data).execute()
         engine.worker.start()
         # After the clean-up of `ResumeJobs`, which empties the temp folder.
         engine.captions.resume()
@@ -60,7 +66,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
     app.add_exception_handler(CaptionError, captions.caption_error_response)
     app.include_router(health.router, prefix="/api")
     app.include_router(source.router, prefix="/api")
-    app.include_router(source.update_router, prefix="/api")
+    app.include_router(maintenance.router, prefix="/api")
     app.include_router(clip_settings.router, prefix="/api")
     app.include_router(clip_settings.preview_router, prefix="/api")
     app.include_router(jobs.router, prefix="/api")
@@ -78,8 +84,12 @@ def run() -> None:
     """Start the server on 127.0.0.1 only; it must never be reachable from the network."""
     # An open progress stream must not keep the server alive until the job is finished: after a
     # short grace period it is closed, and the shutdown above interrupts the job.
+    end_children_with_this_process()
     uvicorn.run(
-        "app.main:app", host=HOST, port=PORT, timeout_graceful_shutdown=_SHUTDOWN_GRACE_SECONDS
+        "app.main:app",
+        host=HOST,
+        port=server_port(),
+        timeout_graceful_shutdown=_SHUTDOWN_GRACE_SECONDS,
     )
 
 

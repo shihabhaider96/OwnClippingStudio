@@ -125,6 +125,7 @@ def wrap_text(
     """
 
     def fits(line: str) -> bool:
+        """True when the line is narrow enough."""
         return metrics.width(font, line, size) * _WIDTH_SLACK <= width
 
     lines: list[str] = []
@@ -173,6 +174,7 @@ def fit_block(
     right_to_left = is_right_to_left(text)
 
     def block(size: int, *, break_words: bool) -> TextBlock | None:
+        """The text wrapped at this size, or `None` when a word would have to be split."""
         lines = wrap_text(text, font, size, box_width, metrics, break_words=break_words)
         if lines is None:
             return None
@@ -180,6 +182,7 @@ def fit_block(
         return TextBlock(font, size, lines, line_height, right_to_left)
 
     def fits(size: float) -> bool:
+        """True when the whole text fits the box at this size without splitting words."""
         candidate = block(max(1, int(size)), break_words=False)
         return candidate is not None and candidate.height <= box_height
 

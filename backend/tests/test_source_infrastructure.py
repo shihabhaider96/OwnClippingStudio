@@ -16,6 +16,7 @@ from app.infrastructure.ytdlp_reader import YtDlpMetadataReader
 
 
 def _repository(tmp_path: Path) -> SqliteSourceRepository:
+    """A repository over a fresh database."""
     db_path = tmp_path / "jobs.db"
     connection = database.connect(db_path)
     database.migrate(connection)
@@ -24,6 +25,7 @@ def _repository(tmp_path: Path) -> SqliteSourceRepository:
 
 
 def _source(title: str = "Talk") -> Source:
+    """A stored link source."""
     return Source(
         id="abc",
         kind=SourceKind.LINK,
@@ -78,23 +80,28 @@ class _FakeYoutubeDL:
     result: ClassVar[dict[str, Any] | Exception] = {"title": "Hi"}
 
     def __init__(self, options: dict[str, Any]) -> None:
+        """Keep the options and every instance."""
         self.options = options
         self.requested: list[tuple[str, bool]] = []
         _FakeYoutubeDL.instances.append(self)
 
     def __enter__(self) -> "_FakeYoutubeDL":
+        """Used as a context manager, like the real class."""
         return self
 
     def __exit__(self, *_: object) -> None:
+        """Nothing to release."""
         return None
 
     def extract_info(self, url: str, download: bool) -> dict[str, Any]:
+        """Record the call and answer with the configured result."""
         self.requested.append((url, download))
         if isinstance(self.result, Exception):
             raise self.result
         return self.result
 
     def sanitize_info(self, info: dict[str, Any]) -> dict[str, Any]:
+        """The sample data is already plain."""
         return info
 
 

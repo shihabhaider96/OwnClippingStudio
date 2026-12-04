@@ -25,6 +25,7 @@ export class ApiError extends Error {
   /** Raw technical message from the backend, for a "technical details" line. */
   readonly detail: string
 
+  /** Keeps what the screens need to choose a friendly text. */
   constructor(status: number, message: string, code: string | null = null, detail = '') {
     super(message)
     this.name = 'ApiError'

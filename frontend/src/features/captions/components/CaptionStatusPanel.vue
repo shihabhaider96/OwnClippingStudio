@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { isWriting, type CaptionSource, type CaptionsData } from '@/core/api/captionClient'
+import {
+  isWriting,
+  type CaptionQuality,
+  type CaptionSource,
+  type CaptionsData,
+} from '@/core/api/captionClient'
 import ConfirmDialog from '@/core/design-system/components/ConfirmDialog.vue'
 import InfoHint from '@/core/design-system/components/InfoHint.vue'
 import ProgressCard from '@/core/design-system/components/ProgressCard.vue'
@@ -15,6 +20,8 @@ const props = defineProps<{
   captions: CaptionsData | null
   /** Whether the words are written by the app or typed. */
   source: CaptionSource
+  /** The model chosen for writing. */
+  quality: CaptionQuality
   /** Why the last request failed. */
   error?: CaptionErrorCode | null
   /** Disables the buttons. */
@@ -42,6 +49,14 @@ const lineCount = computed(() =>
 )
 /** Typed captions can always be edited; written ones once they fit the clips. */
 const editable = computed(() => !writing.value && (props.source === 'own' || usable.value))
+
+/** The line under "Write captions"; it announces a download that is still needed. */
+const writeHint = computed(() => {
+  if (props.captions?.readyModels.includes(props.quality) !== false) {
+    return t('captions.writeHint')
+  }
+  return t('captions.writeFirstHint', { size: t(`captions.modelSizes.${props.quality}`) })
+})
 
 /** What the running job is doing, in words. */
 const stageText = computed(() => {
@@ -94,7 +109,7 @@ function confirmCancel(): void {
         </TextButton>
       </ProgressCard>
       <InfoHint v-if="captions?.progress?.stage === 'downloading_model'">
-        {{ t('captions.modelDownload') }}
+        {{ t('captions.modelDownload', { size: t(`captions.modelSizes.${captions.quality}`) }) }}
       </InfoHint>
     </template>
     <InfoHint v-if="note" :tone="note.tone">{{ note.text }}</InfoHint>
@@ -108,11 +123,7 @@ function confirmCancel(): void {
           {{ t('captions.edit') }}
         </SecondaryButton>
       </div>
-      <p v-if="source === 'auto'" class="caption-status__hint">
-        {{
-          captions?.modelReady === false ? t('captions.writeFirstHint') : t('captions.writeHint')
-        }}
-      </p>
+      <p v-if="source === 'auto'" class="caption-status__hint">{{ writeHint }}</p>
     </template>
     <ConfirmDialog
       :open="confirming && writing"

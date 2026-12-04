@@ -16,6 +16,7 @@ function makeJob(status: client.JobStatus, clipIndex: number | null = null): cli
     downloadMode: 'sections',
     keepDownloads: false,
     outputDir: 'C:\\Videos\\OwnClipping',
+    createdAt: '2026-12-04T09:20:00+00:00',
     progress: {
       jobId: 'j1',
       status,
@@ -39,6 +40,45 @@ function makeJob(status: client.JobStatus, clipIndex: number | null = null): cli
     })),
   }
 }
+
+/** An older job of the history. */
+const older: client.JobData = { ...makeJob('done'), id: 'j0' }
+
+describe('jobStore history', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.spyOn(client, 'fetchStorage').mockRejectedValue(new Error('not needed here'))
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('opens an older job from the history', async () => {
+    vi.spyOn(client, 'fetchJob').mockResolvedValue(older)
+    const store = useJobStore()
+    await store.openJob('j0')
+    expect(store.job?.id).toBe('j0')
+  })
+
+  it('shows a job another tab started to whoever watched the newest one', async () => {
+    const newer = { ...makeJob('done'), id: 'j2' }
+    const history = vi.spyOn(client, 'fetchJobHistory').mockResolvedValue([makeJob('done')])
+    vi.spyOn(client, 'fetchLatestJob').mockResolvedValue(makeJob('done'))
+    const store = useJobStore()
+    await store.loadLatest()
+    history.mockResolvedValue([newer, makeJob('done')])
+    await store.sync()
+    expect(store.job?.id).toBe('j2')
+  })
+
+  it('keeps an older job on the screen when the person chose it', async () => {
+    vi.spyOn(client, 'fetchJobHistory').mockResolvedValue([makeJob('done'), older])
+    vi.spyOn(client, 'fetchJob').mockResolvedValue(older)
+    const store = useJobStore()
+    await store.loadHistory()
+    await store.openJob('j0')
+    await store.sync()
+    expect(store.job?.id).toBe('j0')
+  })
+})
 
 describe('jobStore', () => {
   let push: (progress: client.JobProgress) => void

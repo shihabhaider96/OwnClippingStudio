@@ -44,6 +44,7 @@ const finishedJob: jobClient.JobData = {
   downloadMode: 'sections',
   keepDownloads: false,
   outputDir: 'D:/Videos/OwnClipping',
+  createdAt: '2026-12-04T09:20:00+00:00',
   progress: {
     jobId: 'j1',
     status: 'done',
@@ -83,6 +84,7 @@ describe('App', () => {
     vi.spyOn(jobClient, 'startJob').mockResolvedValue(finishedJob)
     vi.spyOn(jobClient, 'fetchAppSettings').mockResolvedValue({ keepDownloads: false })
     vi.spyOn(jobClient, 'fetchStorage').mockRejectedValue(new Error('not needed here'))
+    vi.spyOn(jobClient, 'fetchJobHistory').mockResolvedValue([finishedJob])
     const { wrapper, router } = await mountAt('/source')
     for (const expected of ['/clips', '/style', '/results']) {
       await wrapper.find('.primary-button').trigger('click')

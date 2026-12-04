@@ -134,6 +134,9 @@ class JobRepository(Protocol):
     def latest(self) -> Job | None:
         """Return the most recently created job, or `None`."""
 
+    def recent(self, limit: int | None = None) -> list[Job]:
+        """Return the newest jobs first; every job when `limit` is `None`."""
+
     def active(self) -> list[Job]:
         """Return the jobs that still have work to do, oldest first."""
 

@@ -10,6 +10,7 @@ import ThemeToggle from '@/core/design-system/components/ThemeToggle.vue'
 import { useThemeStore } from '@/core/theme/themeStore'
 import BackendStatus from '@/features/health/BackendStatus.vue'
 import { useHealthStore } from '@/features/health/healthStore'
+import SettingsButton from '@/features/settings/SettingsButton.vue'
 import { STEP_KEYS, STEP_PATHS, stepIndexOf, type StepKey } from '@/router/steps'
 
 /**
@@ -71,13 +72,14 @@ function goBack(): void {
 </script>
 
 <template>
-  <AppShell>
+  <AppShell :heading="steps[currentIndex]?.label">
     <template #brand>{{ t('app.name') }}</template>
     <template #steps>
       <StepIndicator :steps="steps" :current-index="currentIndex" />
     </template>
     <template #tools>
       <BackendStatus :state="health.state" :missing-tools="health.missingTools" />
+      <SettingsButton />
       <ThemeToggle :dark="theme.isDark" @toggle="theme.toggle()" />
     </template>
     <template #settings><slot name="settings" /></template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, useId, watch } from 'vue'
+import { ref, useId } from 'vue'
+import { useModalDialog } from '../useModalDialog'
 import ConfirmDialogPanel from './ConfirmDialogPanel.vue'
 
 const props = defineProps<{
@@ -25,22 +26,9 @@ const emit = defineEmits<{
 }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
+useModalDialog(dialog, () => props.open)
 const titleId = useId()
 const messageId = useId()
-
-/** Opens or closes the native modal dialog so the browser handles focus trapping and Escape. */
-function syncOpenState(): void {
-  const element = dialog.value
-  if (!element) return
-  if (props.open && !element.open) element.showModal()
-  if (!props.open && element.open) element.close()
-}
-
-onMounted(syncOpenState)
-watch(
-  () => props.open,
-  () => nextTick(syncOpenState),
-)
 </script>
 
 <template>

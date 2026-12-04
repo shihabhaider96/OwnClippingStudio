@@ -52,6 +52,8 @@ export interface JobData {
   downloadMode: DownloadMode
   keepDownloads: boolean
   outputDir: string
+  /** When the job was started (ISO time). */
+  createdAt: string
   progress: JobProgress
   clips: JobClip[]
 }
@@ -96,6 +98,7 @@ interface JobDto {
   download_mode: DownloadMode
   keep_downloads: boolean
   output_dir: string
+  created_at: string
   progress: ProgressDto
   clips: ClipDto[]
 }
@@ -124,6 +127,7 @@ function jobFromDto(dto: JobDto): JobData {
     downloadMode: dto.download_mode,
     keepDownloads: dto.keep_downloads,
     outputDir: dto.output_dir,
+    createdAt: dto.created_at,
     progress: progressFromDto(dto.progress),
     clips: dto.clips.map((clip) => ({
       position: clip.position,
@@ -140,9 +144,18 @@ function jobFromDto(dto: JobDto): JobData {
   }
 }
 
-/** Starts making the clips of the current video with its saved clip settings. */
-export async function startJob(): Promise<JobData> {
-  return jobFromDto(await requestJson<JobDto>('POST', '/api/jobs'))
+/**
+ * Starts making the clips of the current video with its saved clip settings.
+ * @param sourceId the video on the screen; the backend refuses when another one was chosen since
+ */
+export async function startJob(sourceId: string | null): Promise<JobData> {
+  return jobFromDto(await requestJson<JobDto>('POST', '/api/jobs', { source_id: sourceId }))
+}
+
+/** The newest jobs first, for the history on the Results screen. */
+export async function fetchJobHistory(): Promise<JobData[]> {
+  const answer = await requestJson<{ jobs: JobDto[] }>('GET', '/api/jobs')
+  return answer.jobs.map(jobFromDto)
 }
 
 /** The most recent job (`null` when none was started yet), so a reload can show it again. */

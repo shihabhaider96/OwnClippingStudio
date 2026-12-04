@@ -88,16 +88,27 @@ class StartJob:
         self._captions = captions
         self._caption_job = caption_job
 
-    def execute(self) -> Job:
+    def execute(self, expected_source_id: str | None = None) -> Job:
         """Validate, estimate disk space, store the job and hand it to the worker.
+
+        Args:
+            expected_source_id: the video the person was looking at. Another tab may have chosen
+                a different one since; the job must not silently be made from that.
 
         Raises:
             JobError: `NO_SOURCE`, `NO_SETTINGS`, `JOB_RUNNING`, `CAPTIONS_RUNNING` or
                 `NOT_ENOUGH_SPACE`.
         """
+        with self._worker.admission:
+            return self._create(expected_source_id)
+
+    def _create(self, expected_source_id: str | None) -> Job:
+        """`execute` while holding the admission lock."""
         source = self._sources.current()
         if source is None or not source.is_clippable or not source.duration_seconds:
             raise JobError(JobErrorCode.NO_SOURCE)
+        if expected_source_id is not None and source.id != expected_source_id:
+            raise JobError(JobErrorCode.NO_SOURCE, "The video changed.")
         settings = self._settings.current()
         if settings is None or settings.source_id != source.id:
             raise JobError(JobErrorCode.NO_SETTINGS)

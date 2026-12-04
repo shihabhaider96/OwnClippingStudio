@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { clipFileUrl, clipThumbnailUrl, type ClipStatus, type JobClip } from '@/core/api/jobClient'
@@ -18,12 +18,15 @@ import SuccessBanner from '@/core/design-system/components/SuccessBanner.vue'
 import TextButton from '@/core/design-system/components/TextButton.vue'
 import VideoPlayerDialog from '@/core/design-system/components/VideoPlayerDialog.vue'
 import { formatBytes } from '@/core/utils/bytes'
-import { formatTime } from '@/core/utils/time'
+import { focusMainContent } from '@/core/utils/focus'
+import { useOnTabVisible } from '@/core/utils/tabVisibility'
+import { formatDateTime, formatTime } from '@/core/utils/time'
 import StepScreen from '@/features/shell/StepScreen.vue'
 import { STEP_PATHS } from '@/router/steps'
+import JobHistoryList from './components/JobHistoryList.vue'
 import { useJobStore } from './jobStore'
 
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 const router = useRouter()
 const store = useJobStore()
 
@@ -35,10 +38,11 @@ const confirmingCancel = ref(false)
 
 onMounted(() => {
   // A job that was just started is already in the store; after a reload read the latest one.
-  if (store.job) void store.loadStorage()
+  if (store.job) void Promise.all([store.loadStorage(), store.loadHistory()])
   else void store.loadLatest()
 })
 onUnmounted(() => store.unfollow())
+useOnTabVisible(() => void store.sync())
 
 const job = computed(() => store.job)
 const readyCount = computed(() => store.readyClips.length)
@@ -85,11 +89,31 @@ function rowStatusText(clip: JobClip): string {
   return t(`results.rowStatus.${clip.status}`)
 }
 
-/** "0:00:30 – 0:01:00 · 12.4 MB" for the card. */
-function detailOf(clip: JobClip): string {
-  const range = `${formatTime(clip.start)} – ${formatTime(clip.end)}`
-  return clip.sizeBytes === null ? range : `${range} · ${formatBytes(clip.sizeBytes)}`
+/** "0:00:30 – 0:01:00". */
+function rangeOf(clip: JobClip): string {
+  return t('results.range', { start: formatTime(clip.start), end: formatTime(clip.end) })
 }
+
+/** The range and, once there is a file, its size. */
+function detailOf(clip: JobClip): string {
+  if (clip.sizeBytes === null) return rangeOf(clip)
+  return t('results.rangeSize', { range: rangeOf(clip), size: formatBytes(clip.sizeBytes) })
+}
+
+/** The jobs of the history in words. */
+const historyItems = computed(() =>
+  store.history.map((item) => {
+    const date = formatDateTime(item.createdAt, locale.value)
+    const total = item.clips.length
+    const done = item.clips.filter((clip) => clip.status === 'done').length
+    return {
+      id: item.id,
+      title: item.title,
+      detail: t('results.history.detail', { date, done, total }, total),
+      openLabel: t('results.history.openLabel', { title: item.title, date }),
+    }
+  }),
+)
 
 /** Look of a card: failed, finished but file gone, or ready. */
 function cardState(clip: JobClip): 'ready' | 'failed' | 'missing' {
@@ -115,13 +139,20 @@ function download(clip: JobClip): void {
 async function confirmDelete(): Promise<void> {
   const position = pendingDelete.value
   pendingDelete.value = null
-  if (position !== null) await store.removeClip(position)
+  if (position !== null) await keepFocus(() => store.removeClip(position))
+}
+
+/** Runs an action that removes the pressed button, then gives keyboard focus a place again. */
+async function keepFocus(action: () => Promise<unknown>): Promise<void> {
+  await action()
+  await nextTick()
+  focusMainContent()
 }
 
 /** Stops the job after the person confirmed. */
 async function confirmCancel(): Promise<void> {
   confirmingCancel.value = false
-  await store.cancel()
+  await keepFocus(() => store.cancel())
 }
 
 /** The one primary button: shows the folder with the clips. */
@@ -174,7 +205,7 @@ function makeMore(): void {
             v-for="clip in job.clips"
             :key="clip.position"
             :title="t('results.clip', { number: clip.position })"
-            :range-label="`${formatTime(clip.start)} – ${formatTime(clip.end)}`"
+            :range-label="rangeOf(clip)"
             :status="listStatus(clip.status)"
             :status-label="rowStatusText(clip)"
             :duration-seconds="clip.end - clip.start"
@@ -214,7 +245,7 @@ function makeMore(): void {
             :title="t('results.allDeleted.title')"
             :description="t('results.allDeleted.message')"
           />
-          <SecondaryButton v-if="failedCount > 0" @click="store.retry()">
+          <SecondaryButton v-if="failedCount > 0" @click="keepFocus(() => store.retry())">
             {{ t('results.retryAll') }}
           </SecondaryButton>
           <InfoHint v-if="store.actionError" tone="error">
@@ -238,17 +269,30 @@ function makeMore(): void {
               @play="playing = clip.position"
             >
               <template v-if="cardState(clip) === 'ready'">
-                <TextButton @click="download(clip)">{{ t('results.card.download') }}</TextButton>
-                <TextButton @click="store.showFolder(clip.position)">
+                <TextButton
+                  :aria-label="t('results.card.downloadLabel', { number: clip.position })"
+                  @click="download(clip)"
+                >
+                  {{ t('results.card.download') }}
+                </TextButton>
+                <TextButton
+                  :aria-label="t('results.card.openFolderLabel', { number: clip.position })"
+                  @click="store.showFolder(clip.position)"
+                >
                   {{ t('results.card.openFolder') }}
                 </TextButton>
-                <TextButton danger @click="pendingDelete = clip.position">
+                <TextButton
+                  danger
+                  :aria-label="t('results.card.deleteLabel', { number: clip.position })"
+                  @click="pendingDelete = clip.position"
+                >
                   {{ t('results.card.delete') }}
                 </TextButton>
               </template>
               <SecondaryButton
                 v-else-if="cardState(clip) === 'failed'"
-                @click="store.retry(clip.position)"
+                :aria-label="t('results.card.retryLabel', { number: clip.position })"
+                @click="keepFocus(() => store.retry(clip.position))"
               >
                 {{ t('results.card.retry') }}
               </SecondaryButton>
@@ -264,6 +308,19 @@ function makeMore(): void {
           }}
         </p>
       </template>
+      <AppCard v-if="!store.loading && historyItems.length > 1">
+        <SectionHeader
+          :title="t('results.history.title')"
+          :description="t('results.history.description')"
+        />
+        <JobHistoryList
+          :items="historyItems"
+          :current-id="job?.id ?? null"
+          :open-text="t('results.history.open')"
+          :shown-text="t('results.history.shown')"
+          @open="keepFocus(() => store.openJob($event))"
+        />
+      </AppCard>
     </template>
   </StepScreen>
   <ConfirmDialog
@@ -298,7 +355,7 @@ function makeMore(): void {
 <style scoped>
 .results__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--size-clip-card-min), 1fr));
   gap: var(--space-3);
   padding: 0;
   list-style: none;

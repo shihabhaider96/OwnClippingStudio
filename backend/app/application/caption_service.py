@@ -18,6 +18,7 @@ from app.application.caption_ports import (
     AudioExtractor,
     CaptionRepository,
     SpeechModel,
+    SpeechSession,
     Transcriber,
 )
 from app.application.heavy_work import HeavySlot
@@ -33,6 +34,7 @@ from app.application.job_runner import find_cached
 from app.application.source_ports import MediaProbe
 from app.domain.caption_job import CaptionProgress, CaptionSession, CaptionStage, CaptionStatus
 from app.domain.caption_segmenter import segment
+from app.domain.caption_settings import CaptionQuality
 from app.domain.captions import CaptionLine, clean_words
 from app.domain.clip_settings import ClipRange, whole_seconds
 from app.domain.download_plan import cache_key, padded_range
@@ -80,9 +82,16 @@ class CaptionService:
         return self._folders.temp / "captions"
 
     @property
-    def model_ready(self) -> bool:
-        """True when the speech model is already on this PC."""
-        return self._model.is_ready()
+    def ready_models(self) -> tuple[CaptionQuality, ...]:
+        """The caption qualities whose speech model is already on this PC."""
+        return tuple(quality for quality in CaptionQuality if self._model.is_ready(quality))
+
+    @property
+    def is_writing(self) -> bool:
+        """True while captions are queued or being written."""
+        with self.lock:
+            session = self._repository.current()
+        return session is not None and session.status.is_active
 
     def progress(self) -> CaptionProgress | None:
         """How far the running job is, or `None`."""
@@ -206,15 +215,18 @@ class CaptionService:
         """Transcribe every clip that has no lines yet, saving after each one."""
         self._change(token, lambda s: replace(s, status=CaptionStatus.RUNNING))
         count = len(session.ranges)
-        if not self._model.is_ready():
+        if not self._model.is_ready(session.quality):
             self._report(token, CaptionStage.DOWNLOADING_MODEL, 1, count, 0.0)
         model = self._model.ensure(
+            session.quality,
             lambda done: self._report(token, CaptionStage.DOWNLOADING_MODEL, 1, count, done or 0.0),
             token,
         )
-        for number, clip in enumerate(session.ranges, start=1):
-            if not session.captions.has_clip(number):
-                self._store(token, number, self._clip_lines(token, session, number, clip, model))
+        with self._transcriber.open(model, session.language) as speech:
+            for number, clip in enumerate(session.ranges, start=1):
+                if not session.captions.has_clip(number):
+                    lines = self._clip_lines(token, session, number, clip, speech)
+                    self._store(token, number, lines)
 
     def _store(self, token: CancelToken, number: int, lines: list[CaptionLine]) -> None:
         """Save the lines of one finished clip."""
@@ -231,7 +243,7 @@ class CaptionService:
         session: CaptionSession,
         number: int,
         clip: ClipRange,
-        model: Path,
+        speech: SpeechSession,
     ) -> list[CaptionLine]:
         """Get the sound of one clip and turn it into caption lines (none when it is silent)."""
         count = len(session.ranges)
@@ -254,9 +266,7 @@ class CaptionService:
             self._audio.extract(media, offset, float(clip.length), audio, token)
             transcribing = report(CaptionStage.TRANSCRIBING, _AUDIO_SHARE, 1 - _AUDIO_SHARE)
             transcribing(0.0)
-            words = self._transcriber.transcribe(
-                audio, model, session.language, transcribing, token
-            )
+            words = speech.transcribe(audio, transcribing, token)
         finally:
             shutil.rmtree(work, ignore_errors=True)
         return segment(clean_words(words, clip.length * 1000))

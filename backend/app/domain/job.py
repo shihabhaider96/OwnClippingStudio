@@ -68,6 +68,8 @@ class JobErrorCode(StrEnum):
     CLIP_NOT_FOUND = "clip_not_found"
     CLIP_NOT_READY = "clip_not_ready"
     NOTHING_TO_RETRY = "nothing_to_retry"
+    # Files or tools cannot be changed while clips or captions are being made.
+    BUSY = "busy"
 
 
 class JobError(Exception):

@@ -1,7 +1,8 @@
 {
   "app": {
     "name": "OwnClipping Studio",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "documentTitle": "{screen} · {app}"
   },
   "steps": {
     "label": "Progress",
@@ -107,12 +108,18 @@
       "backend_unreachable": {
         "title": "The app's backend is not running",
         "fix": "Start the app with scripts/start.ps1, then try again."
+      },
+      "busy": {
+        "title": "yt-dlp cannot be updated right now",
+        "fix": "Clips or captions are being made. Update it after they are finished."
       }
     },
     "resolution": "{width}×{height}",
     "resolutionLabel": "Resolution",
     "sizeLabel": "Size",
-    "folderLabel": "Folder"
+    "folderLabel": "Folder",
+    "tooShort": "This video is shorter than 1 second, so no clips can be made from it.",
+    "unknownLength": "The length of this video could not be read, so no clips can be made from it."
   },
   "clipSettings": {
     "title": "Clip settings",
@@ -425,7 +432,7 @@
     "write": "Write captions",
     "writeAgain": "Write captions again",
     "writeHint": "Only the sound of your clips is fetched and read.",
-    "writeFirstHint": "The first time, the speech model (about 150 MB) is downloaded once.",
+    "writeFirstHint": "The first time, the speech model (about {size}) is downloaded once.",
     "writing": "Writing captions",
     "stages": {
       "waiting": "Waiting for the running work to finish…",
@@ -433,7 +440,7 @@
       "getting_audio": "Clip {clip} of {count}: getting the sound…",
       "transcribing": "Clip {clip} of {count}: writing the words…"
     },
-    "modelDownload": "First time only: the speech model (about 150 MB) is being downloaded. It stays on this PC.",
+    "modelDownload": "First time only: the speech model (about {size}) is being downloaded. It stays on this PC.",
     "stop": "Stop",
     "stopDialog": {
       "title": "Stop writing captions?",
@@ -478,7 +485,8 @@
       "audio_failed": "The sound of a clip could not be read. The video may be damaged.",
       "transcription_failed": "The speech could not be turned into text. Try again, or type the captions.",
       "ffmpeg_missing": "FFmpeg was not found. Run scripts/check-tools.ps1.",
-      "unknown": "Writing captions failed. Try again."
+      "unknown": "Writing captions failed. Try again.",
+      "disk_full": "The drive is full. Free up space, then write the captions again."
     },
     "errors": {
       "no_source": "The video changed. Go back and choose it again.",
@@ -488,6 +496,19 @@
       "clip_not_found": "This clip does not exist any more.",
       "unknown": "Something went wrong with the captions. Try again.",
       "backend_unreachable": "The app's backend is not running. Start the app with scripts/start.ps1."
+    },
+    "qualityTitle": "Caption quality",
+    "qualities": {
+      "fast": "Fast (base)",
+      "better": "Better for Urdu and Hindi (small)"
+    },
+    "qualityHints": {
+      "fast": "Quickest. Good for clear speech in English.",
+      "better": "Gets more words right, especially in Urdu and Hindi, but takes about three times longer."
+    },
+    "modelSizes": {
+      "fast": "150 MB",
+      "better": "490 MB"
     }
   },
   "results": {
@@ -551,7 +572,11 @@
       "openFolder": "Open folder",
       "delete": "Delete",
       "retry": "Try again",
-      "missing": "The file was moved or deleted. Make this clip again on the Clips step."
+      "missing": "The file was moved or deleted. Make this clip again on the Clips step.",
+      "downloadLabel": "Download clip {number}",
+      "openFolderLabel": "Open folder with clip {number}",
+      "deleteLabel": "Delete clip {number}",
+      "retryLabel": "Try again for clip {number}"
     },
     "retryAll": "Try failed clips again",
     "deleteDialog": {
@@ -584,13 +609,26 @@
       "login_required": "This video needs a login, which this app does not use.",
       "ytdlp_outdated": "The video reader is out of date. Update yt-dlp and try again.",
       "not_started": "This video has not started yet.",
-      "no_video": "The downloaded video could not be found.",
+      "no_video": "The download holds no picture that can be used. Try again, or choose another video.",
       "ffmpeg_failed": "The clip could not be created. The video may be damaged.",
       "ffmpeg_missing": "FFmpeg was not found. Run scripts/check-tools.ps1.",
       "all_clips_failed": "No clip could be made.",
       "unexpected": "Something unexpected went wrong.",
       "unknown": "Something went wrong.",
-      "subtitle_failed": "The clip was made, but its subtitle file could not be saved."
+      "subtitle_failed": "The clip was made, but its subtitle file could not be saved.",
+      "disk_full": "The drive is full. Free up space, then try again.",
+      "video_too_short": "The download ended before the clip did, probably because the connection dropped. Try again.",
+      "file_missing": "The video file was moved or deleted. Choose it again."
+    },
+    "range": "{start} – {end}",
+    "rangeSize": "{range} · {size}",
+    "history": {
+      "title": "Your jobs",
+      "description": "Open an earlier job to see its clips.",
+      "open": "Open clips",
+      "openLabel": "Open clips of {title}, {date}",
+      "shown": "Shown",
+      "detail": "{date} · {done} of {total} clip | {date} · {done} of {total} clips"
     }
   },
   "theme": {
@@ -614,5 +652,39 @@
   "preview": {
     "title": "Preview",
     "description": "A large live preview of your video appears here."
+  },
+  "settings": {
+    "open": "Settings",
+    "title": "Settings",
+    "close": "Close settings",
+    "checking": "Checking…",
+    "version": "Version {version}",
+    "missing": "Not found",
+    "ytDlp": {
+      "title": "Video reader (yt-dlp)",
+      "description": "Reads and downloads videos. Update it when a link stops working.",
+      "deno": "Deno, needed for YouTube: {status}",
+      "denoMissing": "Deno was not found, and YouTube links need it. Install it with: winget install -e --id DenoLand.Deno",
+      "update": "Update yt-dlp",
+      "updating": "Updating yt-dlp…",
+      "updated": "yt-dlp is now version {version}."
+    },
+    "files": {
+      "title": "Temporary files",
+      "description": "Files the app can make again. Finished clips are never touched.",
+      "size": "Temporary files use {size}.",
+      "kept": "Also delete kept downloads ({size})",
+      "keptHint": "Making new clips from those videos will download them again.",
+      "clear": "Clear temporary files ({size})",
+      "clearing": "Deleting…",
+      "freed": "Freed {size}."
+    },
+    "errors": {
+      "busy": "Clips or captions are being made. Try again when they are finished.",
+      "no_internet": "No internet connection. Connect and try again.",
+      "update_failed": "The update failed. Check your connection and try again.",
+      "unknown": "Something went wrong. Try again.",
+      "backend_unreachable": "The app's backend is not running. Start the app with scripts/start.ps1."
+    }
   }
 }

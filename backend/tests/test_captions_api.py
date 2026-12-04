@@ -24,34 +24,41 @@ CLASSIC = {**NO_CAPTIONS, "template": "classic"}
 
 
 def captions_job(app: FastAPI) -> CaptionService:
+    """The caption service of the app under test."""
     return app.state.runtime.captions  # type: ignore[no-any-return]
 
 
 def transcriber(app: FastAPI) -> FakeTranscriber:
+    """Its fake transcriber."""
     return captions_job(app)._transcriber  # type: ignore[return-value]
 
 
 def cut(app: FastAPI) -> FakeAudio:
+    """Its fake sound cutter."""
     return captions_job(app)._audio  # type: ignore[return-value]
 
 
 def choose(client: TestClient, source_id: str, **captions: Any) -> None:
+    """Save a style with these caption choices."""
     body = style_body(source_id, intro="none", outro="none", captions={**CLASSIC, **captions})
     assert client.put("/api/style", json=body).status_code == 200
 
 
 def generate(client: TestClient, app: FastAPI) -> dict[str, Any]:
+    """Start writing captions and wait until it is done."""
     assert client.post("/api/captions/generate").status_code == 202
     assert captions_job(app).wait_until_idle(10)
     return dict(client.get("/api/captions").json())
 
 
 def edit(client: TestClient, number: int, index: int | None, text: str, start: int = 0) -> Any:
+    """Change one caption line through the API."""
     body = {"index": index, "text": text, "start_ms": start}
     return client.post(f"/api/captions/clips/{number}/lines", json=body)
 
 
 def texts(view: dict[str, Any], number: int) -> list[str]:
+    """The line texts of one clip."""
     return [line["text"] for line in view["clips"][number - 1]["lines"]]
 
 
@@ -63,9 +70,11 @@ def test_nothing_is_there_before_captions_are_written(client: TestClient) -> Non
 def test_writing_downloads_only_the_sound_of_each_clip(client: TestClient, app: FastAPI) -> None:
     source_id = prepare(client)
     choose(client, source_id, language="ur")
-    assert client.get("/api/captions").json()["model_ready"] is False
+    assert client.get("/api/captions").json()["ready_models"] == []
     view = generate(client, app)
-    assert (view["status"], view["outdated"], view["model_ready"]) == ("done", False, True)
+    assert (view["status"], view["outdated"], view["ready_models"]) == ("done", False, ["fast"])
+    assert transcriber(app).opened == [Path("model-fast")]  # loaded once for both clips
+    assert transcriber(app).closed == 1
     assert [texts(view, 1), texts(view, 2)] == [["hello world"], ["hello world"]]
     engine = app.state.engine
     assert [section for _, section in engine.downloader.audio] == [(0, 33), (27, 63)]
@@ -73,6 +82,14 @@ def test_writing_downloads_only_the_sound_of_each_clip(client: TestClient, app: 
     assert transcriber(app).languages == [CaptionLanguage.URDU] * 2
     assert [call[1:] for call in cut(app).calls] == [(0.0, 30.0), (3.0, 30.0)]
     assert not captions_job(app).folder.exists()
+
+
+def test_the_better_model_is_used_when_chosen(client: TestClient, app: FastAPI) -> None:
+    choose(client, prepare(client), quality="better", language="ur")
+    view = generate(client, app)
+    assert (view["quality"], view["ready_models"]) == ("better", ["better"])
+    assert transcriber(app).opened == [Path("model-better")]
+    assert client.get("/api/style").json()["style"]["captions"]["quality"] == "better"
 
 
 def test_a_local_file_is_read_in_place(client: TestClient, app: FastAPI, tmp_path: Path) -> None:
@@ -154,6 +171,7 @@ def test_closing_the_app_leaves_the_job_to_resume(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path / "data")
 
     def build() -> tuple[FastAPI, FakeTranscriber]:
+        """An app over the same database, as after a restart."""
         engine = make_engine(tmp_path / "data", settings.db_path)
         application = create_app(settings, make_runtime(engine))
         application.state.engine = engine
@@ -279,6 +297,7 @@ def test_the_caption_preview_shows_the_sample_until_there_are_lines(
     body = style_body(source_id, intro="none", outro="none", captions=CLASSIC)
 
     def preview() -> list[str]:
+        """Ask for a caption preview and return the answer."""
         payload = {"part": "captions", "style": body, "sample_text": "Sample words"}
         started = client.post("/api/style/preview", json=payload)
         assert finished(client, started.json()["id"])["status"] == "ready"

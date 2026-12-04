@@ -10,6 +10,8 @@ import logging
 import subprocess
 from pathlib import Path
 
+from app.infrastructure.process import creation_flags, media_threads
+
 logger = logging.getLogger(__name__)
 
 # Width of the picture; enough for a card and cheap to send.
@@ -41,7 +43,7 @@ def build_thumbnail_command(video: Path, target: Path, second: float) -> list[st
     """The FFmpeg command for one JPEG frame at `second` (`-ss` before `-i` seeks quickly)."""
     return [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-        "-ss", f"{second:.3f}", "-i", str(video),
+        "-threads", str(media_threads()), "-ss", f"{second:.3f}", "-i", str(video),
         "-frames:v", "1", "-vf", f"scale={_WIDTH}:-2", "-q:v", "4", str(target),
     ]  # fmt: skip
 
@@ -50,7 +52,7 @@ def build_brightness_command(video: Path, second: float) -> list[str]:
     """The FFmpeg command that writes one tiny gray frame (raw bytes) to the output pipe."""
     return [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-        "-ss", f"{second:.3f}", "-i", str(video),
+        "-threads", str(media_threads()), "-ss", f"{second:.3f}", "-i", str(video),
         "-frames:v", "1", "-vf", f"scale={_CHECK_WIDTH}:-2,format=gray",
         "-f", "rawvideo", "pipe:1",
     ]  # fmt: skip
@@ -94,6 +96,7 @@ class FfmpegThumbnailMaker:
                 capture_output=True,
                 timeout=_TIMEOUT_SECONDS,
                 check=False,
+                creationflags=creation_flags(),
             )
             if result.returncode != 0 or not partial.is_file():
                 message = result.stderr.decode("utf-8", "replace")
@@ -131,5 +134,6 @@ class FfmpegThumbnailMaker:
             capture_output=True,
             timeout=_TIMEOUT_SECONDS,
             check=False,
+            creationflags=creation_flags(),
         )
         return mean_brightness(result.stdout) if result.returncode == 0 else None

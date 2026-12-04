@@ -127,6 +127,7 @@ def test_the_window_really_follows_the_path(video: Path, tmp_path: Path) -> None
     render(video, out, OutputMode.FOLLOW_PERSON, path)
 
     def frame_at(second: float) -> bytes:
+        """The raw pixels of one moment."""
         return subprocess.run(
             [
                 "ffmpeg",

@@ -4,9 +4,14 @@ import { createAppI18n } from '@/i18n'
 import { noCaptions, writingCaptions, writtenCaptions } from '../captionFixtures'
 import CaptionStatusPanel from './CaptionStatusPanel.vue'
 
-/** Mounts the panel with the app texts. */
-function render(props: InstanceType<typeof CaptionStatusPanel>['$props']) {
-  return mount(CaptionStatusPanel, { props, global: { plugins: [createAppI18n()] } })
+type Props = InstanceType<typeof CaptionStatusPanel>['$props']
+
+/** Mounts the panel with the app texts; the fast model is chosen unless said otherwise. */
+function render(props: Omit<Props, 'quality'> & { quality?: Props['quality'] }) {
+  return mount(CaptionStatusPanel, {
+    props: { quality: 'fast', ...props },
+    global: { plugins: [createAppI18n()] },
+  })
 }
 
 /** The button with exactly this text. */
@@ -15,8 +20,13 @@ function button(wrapper: ReturnType<typeof render>, text: string) {
 }
 
 describe('CaptionStatusPanel', () => {
+  it('announces the bigger download when the better model is chosen and missing', () => {
+    const wrapper = render({ captions: noCaptions, source: 'auto', quality: 'better' })
+    expect(wrapper.text()).toContain('the speech model (about 490 MB) is downloaded once')
+  })
+
   it('announces the one-time model download before writing', () => {
-    const wrapper = render({ captions: { ...noCaptions, modelReady: false }, source: 'auto' })
+    const wrapper = render({ captions: { ...noCaptions, readyModels: [] }, source: 'auto' })
     expect(wrapper.text()).toContain('the speech model (about 150 MB) is downloaded once')
     expect(button(wrapper, 'Write captions')).toBeDefined()
     expect(button(wrapper, 'Edit captions')).toBeUndefined()

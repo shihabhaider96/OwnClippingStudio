@@ -105,6 +105,12 @@
   --size-player-max: 40rem;
   --size-field-narrow: 8rem;
   --size-template-card: 11rem;
+  --size-option-card-min: 12rem;
+  --size-clip-card-min: 10.5rem;
+  /* Shares of the window height. */
+  --size-screen-min: 100vh;
+  --size-dialog-block-max: 85vh;
+  --size-media-block-max: 70vh;
   --border-width: 1px;
   --border-width-strong: 2px;
 

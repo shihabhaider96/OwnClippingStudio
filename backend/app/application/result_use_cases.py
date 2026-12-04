@@ -106,6 +106,11 @@ class RetryClips:
         Raises:
             JobError: `NOT_FOUND`, `JOB_RUNNING` while any job works, `NOTHING_TO_RETRY`.
         """
+        with self._worker.admission:
+            return self._requeue(job_id, position)
+
+    def _requeue(self, job_id: str, position: int | None) -> Job:
+        """`execute` while holding the admission lock."""
         job = GetJob(self._jobs).by_id(job_id)
         if self._jobs.active():
             raise JobError(JobErrorCode.JOB_RUNNING)

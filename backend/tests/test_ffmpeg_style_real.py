@@ -34,11 +34,13 @@ def make_video(path: Path, *, sound: bool) -> Path:
 
 @pytest.fixture(scope="module")
 def video(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A plain grey video with sound."""
     return make_video(tmp_path_factory.mktemp("style") / "grey.mp4", sound=True)
 
 
 @pytest.fixture(scope="module")
 def silent_video(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A plain grey video without sound."""
     return make_video(tmp_path_factory.mktemp("style") / "silent.mp4", sound=False)
 
 
@@ -88,10 +90,12 @@ def gray_frame(path: Path, second: float) -> bytes:
 
 
 def brightest(path: Path, second: float) -> int:
+    """The brightest pixel of one moment."""
     return max(gray_frame(path, second))
 
 
 def average(path: Path, second: float) -> float:
+    """The mean brightness of one moment."""
     frame = gray_frame(path, second)
     return sum(frame) / len(frame)
 

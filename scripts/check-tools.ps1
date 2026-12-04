@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
-  Checks that Python, Node and FFmpeg are installed, and that the yt-dlp Python package is
+  Checks that Python, Node, FFmpeg and Deno are installed, and that the yt-dlp Python package is
   installed in the backend virtual environment (the only yt-dlp the app uses). Prints how to
-  install anything that is missing (Windows, winget).
+  install anything that is missing (Windows, winget). Deno is the JavaScript runtime yt-dlp
+  needs to read YouTube.
 .OUTPUTS
   Exit code 0 when everything is present, 1 otherwise.
 #>
@@ -56,6 +57,7 @@ if ($python -and $python -notmatch 'Python 3\.12\.') {
 Write-ToolStatus 'Node' (Get-ToolVersion 'node' @('--version')) 'winget install -e --id OpenJS.NodeJS.LTS'
 Write-ToolStatus 'FFmpeg' (Get-ToolVersion 'ffmpeg' @('-version')) 'winget install -e --id Gyan.FFmpeg'
 Write-ToolStatus 'ffprobe' (Get-ToolVersion 'ffprobe' @('-version')) 'winget install -e --id Gyan.FFmpeg  (ffprobe is included)'
+Write-ToolStatus 'Deno' (Get-ToolVersion 'deno' @('--version')) 'winget install -e --id DenoLand.Deno  (needed by yt-dlp for YouTube)'
 $ytDlp = Get-VenvYtDlpVersion
 if ($ytDlp -eq 'pending') {
     Write-Host '  [pending] yt-dlp   Python package, installed into backend\.venv by start.ps1' -ForegroundColor Cyan

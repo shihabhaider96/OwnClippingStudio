@@ -19,6 +19,7 @@ from tests.test_style_layout import FakeMetrics
 
 
 def request(style: ClipStyle, mode: OutputMode = OutputMode.FIT_BLUR) -> RenderRequest:
+    """A render request for a styled clip."""
     return RenderRequest(
         input_path=Path("in.mp4"),
         output_path=Path("out.mp4.part"),
@@ -36,6 +37,7 @@ def request(style: ClipStyle, mode: OutputMode = OutputMode.FIT_BLUR) -> RenderR
 
 
 def graph_of(style: ClipStyle, **changes: object) -> str:
+    """The filter graph for a style."""
     return build_styled_graph(replace(request(style), **changes), FakeMetrics()).graph  # type: ignore[arg-type]
 
 

@@ -20,15 +20,19 @@ class FakeRepository:
     """In-memory session store."""
 
     def __init__(self) -> None:
+        """Start without a stored source."""
         self.stored: Source | None = None
 
     def save(self, source: Source) -> None:
+        """Keep the source in memory."""
         self.stored = source
 
     def current(self) -> Source | None:
+        """The stored source."""
         return self.stored
 
     def clear(self) -> None:
+        """Forget it."""
         self.stored = None
 
 
@@ -38,11 +42,13 @@ class FakeReader:
     def __init__(
         self, info: dict[str, Any] | None = None, error: SourceError | None = None
     ) -> None:
+        """Take the metadata or the failure to answer with."""
         self.info = info or {"title": "T", "duration": 60}
         self.error = error
         self.urls: list[str] = []
 
     def read(self, url: str) -> dict[str, Any]:
+        """Record the link and answer."""
         self.urls.append(url)
         if self.error:
             raise self.error
@@ -53,9 +59,11 @@ class FakeProbe:
     """Returns a canned probe result."""
 
     def __init__(self, info: MediaFileInfo) -> None:
+        """Take the file description to report."""
         self.info = info
 
     def probe(self, path: str) -> MediaFileInfo:
+        """Report it."""
         return self.info
 
 
@@ -128,7 +136,10 @@ def test_get_and_clear_current_source() -> None:
 
 def test_update_yt_dlp_returns_the_new_version() -> None:
     class Updater:
+        """An update that always succeeds."""
+
         def update(self) -> str:
+            """Report a new version."""
             return "2099.01.01"
 
     assert UpdateYtDlp(Updater()).execute() == "2099.01.01"

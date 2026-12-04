@@ -24,9 +24,11 @@ class FakeMetrics:
     """Every letter is 0.6 of the size wide; a line is 1.2 sizes tall."""
 
     def width(self, font: Font, text: str, size: int) -> float:
+        """Every character is 0.6 of the size wide."""
         return len(text) * size * 0.6
 
     def line_height(self, font: Font, size: int) -> float:
+        """Lines are 1.2 of the size high."""
         return size * 1.2
 
 

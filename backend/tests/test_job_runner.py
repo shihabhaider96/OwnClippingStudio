@@ -1,5 +1,6 @@
 """Tests for the job runner with fake yt-dlp, FFmpeg and face finder (real SQLite)."""
 
+import errno
 from pathlib import Path
 
 import pytest
@@ -118,6 +119,33 @@ def test_a_cached_download_is_reused_without_downloading(engine: Engine, db_path
     assert engine.downloader.full == [] and engine.downloader.sections == []
     assert engine.renderer.requests[0].start_offset == 100.0
     assert (engine.folders.cache / "youtube_abc123.mp4").exists()
+
+
+def test_a_download_that_ends_too_early_fails_the_clip(engine: Engine, db_path: Path) -> None:
+    engine.probe.duration = 12.0  # a lost connection left only the beginning
+    store(db_path, make_job(link_source(), [(100, 130)]))
+    run(engine, db_path)
+    job = SqliteJobRepository(db_path).get("job1")
+    assert job is not None and job.clips[0].error == "video_too_short"
+    assert engine.renderer.requests == []
+
+
+def test_a_download_cut_before_its_first_picture_counts_as_cut_off(
+    engine: Engine, db_path: Path
+) -> None:
+    engine.probe.duration, engine.probe.has_video = 0.0, False  # what a stalled connection left
+    store(db_path, make_job(link_source(), [(100, 130)]))
+    run(engine, db_path)
+    job = SqliteJobRepository(db_path).get("job1")
+    assert job is not None and job.clips[0].error == "video_too_short"
+
+
+def test_a_full_drive_is_named_as_the_reason(engine: Engine, db_path: Path) -> None:
+    engine.renderer.error = OSError(errno.ENOSPC, "No space left on device")
+    store(db_path, make_job(link_source(), [(100, 130)]))
+    run(engine, db_path)
+    job = SqliteJobRepository(db_path).get("job1")
+    assert job is not None and job.clips[0].error == "disk_full"
 
 
 def test_a_cache_that_vanished_falls_back_to_a_full_download(engine: Engine, db_path: Path) -> None:
@@ -387,6 +415,7 @@ def test_a_step_that_breaks_while_the_app_closes_has_not_failed(
     token = CancelToken()
 
     def break_while_closing(*_: object) -> None:
+        """Fail as a child does when the app closes."""
         token.interrupt()
         raise error
 

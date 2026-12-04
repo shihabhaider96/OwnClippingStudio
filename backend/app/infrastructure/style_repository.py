@@ -12,6 +12,7 @@ from app.domain.caption_settings import (
     CaptionHighlight,
     CaptionLanguage,
     CaptionPosition,
+    CaptionQuality,
     CaptionSettings,
     CaptionSize,
     CaptionSource,
@@ -54,6 +55,8 @@ def _captions_from_data(data: dict[str, Any] | None) -> CaptionSettings:
         source=CaptionSource(data["source"]),
         language=CaptionLanguage(data["language"]),
         save_subtitle_file=data["save_subtitle_file"],
+        # Styles saved before this choice existed used the fast model.
+        quality=CaptionQuality(data.get("quality", CaptionQuality.FAST)),
     )
 
 

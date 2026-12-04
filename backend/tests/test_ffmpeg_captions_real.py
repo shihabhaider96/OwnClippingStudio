@@ -23,6 +23,7 @@ CLASSIC = CaptionSettings(template=CaptionTemplate.CLASSIC)
 
 
 def spoken(*words: str) -> CaptionLine:
+    """A caption line with one word per second."""
     return CaptionLine(
         tuple(CaptionWord(word, i * 1000, (i + 1) * 1000) for i, word in enumerate(words))
     )
@@ -96,6 +97,7 @@ def test_the_first_word_is_highlighted_on_the_side_reading_starts(
 
 @pytest.fixture(scope="module")
 def video(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A plain grey video with sound."""
     return make_video(tmp_path_factory.mktemp("captions") / "grey.mp4", sound=True)
 
 
@@ -104,6 +106,7 @@ def test_a_clip_is_exported_with_its_captions(video: Path, tmp_path: Path) -> No
     lines = (CaptionLine((CaptionWord("WWWWWW", 0, 3000),)),)
 
     def bright(path: Path) -> int:
+        """Bright pixels of the frame at one second: the drawn text."""
         frame = subprocess.run(
             [
                 *["ffmpeg", "-v", "error", "-ss", "1.0", "-i", str(path), "-frames:v", "1"],

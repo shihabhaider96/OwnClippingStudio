@@ -12,6 +12,7 @@ from enum import StrEnum
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from app.domain.clip_settings import MIN_CLIP_SECONDS
 from app.domain.vertical_framing import is_already_vertical
 
 
@@ -84,9 +85,13 @@ class Source:
 
     @property
     def is_clippable(self) -> bool:
-        """True when clips can be made now: not live, not upcoming, not still processing."""
+        """True when clips can be made now.
+
+        Not live, not upcoming, not still processing, and at least one whole second long (the
+        shortest clip there is).
+        """
         blocked = {LiveStatus.IS_LIVE, LiveStatus.IS_UPCOMING, LiveStatus.POST_LIVE}
-        return self.live_status not in blocked and bool(self.duration_seconds)
+        return self.live_status not in blocked and (self.duration_seconds or 0) >= MIN_CLIP_SECONDS
 
 
 _YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
@@ -173,6 +178,19 @@ _ERROR_PATTERNS: tuple[tuple[SourceErrorCode, tuple[str, ...]], ...] = (
             "timed out",
             "connection refused",
             "connection reset",
+            "connection aborted",
+            "failed to establish a new connection",
+            # What yt-dlp says when a download stops half way.
+            "more expected",
+            # FFmpeg on Windows gives network errors as numbers: timed out, aborted, reset,
+            # timed out (socket) and refused.
+            "error number -138",
+            "error number -10053",
+            "error number -10054",
+            "error number -10060",
+            "error number -10061",
+            # FFmpeg gave up on a connection that went silent.
+            "error opening input files: i/o error",
             "no route to host",
             "unable to download webpage",
             "unable to connect",

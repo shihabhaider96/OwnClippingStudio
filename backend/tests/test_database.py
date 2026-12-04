@@ -9,6 +9,7 @@ from app.infrastructure import database
 
 
 def _tables(connection: sqlite3.Connection) -> set[str]:
+    """Names of the tables in the database."""
     rows = connection.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     return {row["name"] for row in rows}
 

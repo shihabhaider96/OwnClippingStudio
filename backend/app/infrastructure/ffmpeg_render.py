@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from app.application.job_ports import CancelToken, ProgressCallback, RenderRequest, StepFailedError
+from app.domain.disk_estimate import says_disk_full
 from app.domain.style_layout import FontMetrics
 from app.infrastructure.ffmpeg_commands import (
     FILTER_FILE_THRESHOLD,
@@ -104,6 +105,7 @@ class FfmpegClipRenderer:
         """Run FFmpeg inside `work`; `length` is the length of the finished file."""
 
         def on_line(line: str) -> None:
+            """Turn FFmpeg's "written so far" lines into progress."""
             seconds = parse_progress_seconds(line)
             if seconds is not None and length > 0:
                 on_progress(min(1.0, seconds / length))
@@ -114,4 +116,4 @@ class FfmpegClipRenderer:
             raise StepFailedError("ffmpeg_missing", "ffmpeg was not found on PATH.") from error
         if code != 0 or not request.output_path.is_file():
             logger.warning("ffmpeg failed (%s): %s", code, tail)
-            raise StepFailedError("ffmpeg_failed", tail)
+            raise StepFailedError("disk_full" if says_disk_full(tail) else "ffmpeg_failed", tail)

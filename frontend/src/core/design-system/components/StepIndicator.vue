@@ -30,7 +30,9 @@ const { t } = useI18n()
         :aria-current="index === currentIndex ? 'step' : undefined"
       >
         <span class="step__dot" aria-hidden="true">{{ index + 1 }}</span>
-        <span class="step__label">{{ step.label }}</span>
+        <span class="step__label" :class="{ 'visually-hidden-narrow': index !== currentIndex }">
+          {{ step.label }}
+        </span>
         <span v-if="index < currentIndex" class="visually-hidden">({{ t('steps.done') }})</span>
       </li>
     </ol>
@@ -80,19 +82,10 @@ const { t } = useI18n()
   color: var(--color-on-primary);
 }
 
-/* Narrow windows: only the current step keeps its visible label; the others stay readable by
-   screen readers. */
+/* Narrow windows: only the current step keeps its visible label (see `visually-hidden-narrow`). */
 @media (max-width: 40rem) {
   .steps {
     gap: var(--space-3);
-  }
-
-  .step:not(.step--current) .step__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
 }
 </style>

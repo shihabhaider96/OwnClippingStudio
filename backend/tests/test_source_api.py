@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.api import maintenance as maintenance_api
 from app.api import source as source_api
 from app.application.source_ports import MediaFileInfo
 from app.config import Settings
@@ -29,10 +30,12 @@ class Reader:
     """Canned metadata reader."""
 
     def __init__(self) -> None:
+        """Answer with the sample video until a test says otherwise."""
         self.info: dict[str, Any] = dict(INFO)
         self.error: SourceError | None = None
 
     def read(self, url: str) -> dict[str, Any]:
+        """The configured metadata or failure."""
         if self.error:
             raise self.error
         return self.info
@@ -42,6 +45,7 @@ class Probe:
     """Canned file probe."""
 
     def probe(self, path: str) -> MediaFileInfo:
+        """Every file is a video of one minute."""
         return MediaFileInfo(60.0, True)
 
 
@@ -49,9 +53,11 @@ class Picker:
     """Canned file dialog."""
 
     def __init__(self) -> None:
+        """Nothing is picked until a test sets a path."""
         self.path: str | None = None
 
     def pick(self) -> str | None:
+        """The configured path, `None` for a closed dialog."""
         return self.path
 
 
@@ -59,9 +65,11 @@ class Updater:
     """Canned updater."""
 
     def __init__(self) -> None:
+        """Succeed unless a test sets an error."""
         self.error: SourceError | None = None
 
     def update(self) -> str:
+        """Report a new version, or fail as told."""
         if self.error:
             raise self.error
         return "2099.01.01"
@@ -85,7 +93,7 @@ def app(tmp_path: Path, fakes: dict[str, Any]) -> FastAPI:
     application.dependency_overrides[source_api.get_metadata_reader] = lambda: fakes["reader"]
     application.dependency_overrides[source_api.get_media_probe] = lambda: Probe()
     application.dependency_overrides[source_api.get_file_picker] = lambda: fakes["picker"]
-    application.dependency_overrides[source_api.get_updater] = lambda: fakes["updater"]
+    application.dependency_overrides[maintenance_api.get_updater] = lambda: fakes["updater"]
     application.dependency_overrides[source_api.get_thumbnails] = lambda: fakes["thumbs"]
     return application
 

@@ -181,7 +181,7 @@ function deleteLine(): void {
   flex-direction: column;
   gap: var(--space-4);
   inline-size: 100%;
-  max-block-size: 85vh;
+  max-block-size: var(--size-dialog-block-max);
   overflow-y: auto;
   padding: var(--space-5);
   border: var(--border-width) solid var(--color-border);

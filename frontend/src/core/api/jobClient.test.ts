@@ -41,6 +41,7 @@ const jobDto = {
   download_mode: 'sections',
   keep_downloads: false,
   output_dir: 'C:\\Videos\\OwnClipping',
+  created_at: '2026-12-04T09:20:00+00:00',
   progress: progressDto,
   clips: [
     {
@@ -63,8 +64,12 @@ describe('jobClient', () => {
 
   it('starts a job and converts the answer', async () => {
     const mock = stubFetch(201, jobDto)
-    const job = await startJob()
-    expect(mock).toHaveBeenCalledWith('/api/jobs', expect.objectContaining({ method: 'POST' }))
+    const job = await startJob('s1')
+    expect(mock).toHaveBeenCalledWith(
+      '/api/jobs',
+      expect.objectContaining({ method: 'POST', body: '{"source_id":"s1"}' }),
+    )
+    expect(job.createdAt).toBe('2026-12-04T09:20:00+00:00')
     expect(job.downloadMode).toBe('sections')
     expect(job.progress).toEqual({
       jobId: 'j1',

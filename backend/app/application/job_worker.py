@@ -28,6 +28,9 @@ class JobWorker:
         self._queue: queue.Queue[object] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        # Held while a request checks that no job is active and creates or re-queues one, so two
+        # browser tabs pressing a button together cannot both pass the check.
+        self.admission = threading.Lock()
         self._current: tuple[str, CancelToken] | None = None
         self._stopping = False
 
@@ -77,6 +80,7 @@ class JobWorker:
         done = threading.Event()
 
         def check() -> None:
+            """Signal once every queued job was handled."""
             self._queue.join()
             done.set()
 

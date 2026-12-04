@@ -9,7 +9,7 @@ from pathlib import Path
 from app.infrastructure.disk import default_output_dir
 
 HOST = "127.0.0.1"
-PORT = 8000
+DEFAULT_PORT = 8000
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -51,6 +51,21 @@ class Settings:
     def models_dir(self) -> Path:
         """Downloaded model files (for example Whisper)."""
         return self.data_dir / "models"
+
+
+def server_port() -> int:
+    """The port to listen on: `OWNCLIPPING_PORT`, or 8000.
+
+    Raises:
+        ValueError: when the variable is not a port number.
+    """
+    text = os.environ.get("OWNCLIPPING_PORT")
+    if not text:
+        return DEFAULT_PORT
+    port = int(text)
+    if not 0 < port < 65536:
+        raise ValueError(f"OWNCLIPPING_PORT must be between 1 and 65535, not {port}.")
+    return port
 
 
 def load_settings() -> Settings:

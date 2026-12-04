@@ -78,6 +78,7 @@ def test_a_right_to_left_line_puts_its_last_word_on_the_left(tmp_path: Path) -> 
     width = inked_columns(latin)[-1] - first_latin - 4
 
     def crop(frame: bytes, left: int) -> list[bool]:
+        """Which pixels of a column range are bright."""
         rows = range(HEIGHT)
         return [frame[y * WIDTH + x] > 128 for y in rows for x in range(left, left + width)]
 
@@ -88,6 +89,7 @@ def test_a_right_to_left_line_puts_its_last_word_on_the_left(tmp_path: Path) -> 
 
 @pytest.fixture(scope="module")
 def video(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A plain grey video with sound."""
     return make_video(tmp_path_factory.mktemp("scripts") / "grey.mp4", sound=True)
 
 

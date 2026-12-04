@@ -5,6 +5,7 @@ import {
   cancelJob,
   deleteClip,
   fetchJob,
+  fetchJobHistory,
   fetchLatestJob,
   fetchStorage,
   followJob,
@@ -19,6 +20,7 @@ import {
   type StorageData,
 } from '@/core/api/jobClient'
 import { useClipSettingsStore } from '@/features/clip-settings/clipSettingsStore'
+import { useSourceStore } from '@/features/source/sourceStore'
 
 /** Reasons a job could not be started that the screen has a friendly text for. */
 export const START_ERROR_CODES = [
@@ -61,12 +63,14 @@ function toActionErrorCode(error: unknown): ActionErrorCode {
 }
 
 /**
- * Single source of truth for the current job. The backend's job table is the truth; this store
+ * Single source of truth for the shown job and the job history. The backend's job table is the truth; this store
  * mirrors it: it follows the live stream for the numbers and re-reads the whole job whenever the
  * clip changes or the job ends, so clip states are never guessed in the browser.
  */
 export const useJobStore = defineStore('job', () => {
   const job = ref<JobData | null>(null)
+  /** The newest jobs first. */
+  const history = ref<JobData[]>([])
   const loading = ref(false)
   const starting = ref(false)
   const startError = ref<StartErrorCode | null>(null)
@@ -113,8 +117,44 @@ export const useJobStore = defineStore('job', () => {
     }
     if (!isActive.value) {
       unfollow()
-      await loadStorage()
+      await Promise.all([loadStorage(), loadHistory()])
     }
+  }
+
+  /** Reads the job history; the list from before stays when this fails. */
+  async function loadHistory(): Promise<void> {
+    try {
+      history.value = await fetchJobHistory()
+    } catch (caught) {
+      console.warn('Job history not read', caught)
+    }
+  }
+
+  /** Shows the clips of a job from the history. */
+  async function openJob(id: string): Promise<void> {
+    unfollow()
+    actionError.value = null
+    try {
+      job.value = await fetchJob(id)
+      loadFailed.value = false
+    } catch (caught) {
+      actionError.value = toActionErrorCode(caught)
+    }
+    follow()
+  }
+
+  /**
+   * Catches up after the person comes back to the tab: another tab may have started, cancelled
+   * or deleted something. Whoever watched the newest job sees the newest job.
+   */
+  async function sync(): Promise<void> {
+    const watchedNewest = job.value === null || job.value.id === history.value[0]?.id
+    await loadHistory()
+    const newest = history.value[0]
+    if (watchedNewest && newest) job.value = newest
+    else await refresh()
+    follow()
+    await loadStorage()
   }
 
   /** Reads free space and today's clip size; the note simply stays hidden when this fails. */
@@ -155,7 +195,7 @@ export const useJobStore = defineStore('job', () => {
       loading.value = false
     }
     follow()
-    await loadStorage()
+    await Promise.all([loadStorage(), loadHistory()])
   }
 
   /**
@@ -168,8 +208,9 @@ export const useJobStore = defineStore('job', () => {
     shortage.value = null
     try {
       await useClipSettingsStore().saveNow()
-      job.value = await startJob()
+      job.value = await startJob(useSourceStore().source?.id ?? null)
       follow()
+      void loadHistory()
       return true
     } catch (caught) {
       startError.value = toStartErrorCode(caught)
@@ -231,6 +272,10 @@ export const useJobStore = defineStore('job', () => {
   }
 
   return {
+    history,
+    loadHistory,
+    openJob,
+    sync,
     storage,
     actionError,
     readyClips,

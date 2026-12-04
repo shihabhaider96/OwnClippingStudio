@@ -14,6 +14,7 @@ from app.domain.caption_settings import (
     CaptionHighlight,
     CaptionLanguage,
     CaptionPosition,
+    CaptionQuality,
     CaptionSettings,
     CaptionSize,
     CaptionSource,
@@ -214,6 +215,7 @@ class CaptionSettingsModel(BaseModel):
     source: CaptionSource = CaptionSource.AUTO
     language: CaptionLanguage = CaptionLanguage.AUTO
     save_subtitle_file: bool = False
+    quality: CaptionQuality = CaptionQuality.FAST
 
     def to_domain(self) -> CaptionSettings:
         """Convert into the domain object."""
@@ -225,6 +227,7 @@ class CaptionSettingsModel(BaseModel):
             source=self.source,
             language=self.language,
             save_subtitle_file=self.save_subtitle_file,
+            quality=self.quality,
         )
 
     @classmethod
@@ -238,6 +241,7 @@ class CaptionSettingsModel(BaseModel):
             source=settings.source,
             language=settings.language,
             save_subtitle_file=settings.save_subtitle_file,
+            quality=settings.quality,
         )
 
 
@@ -332,6 +336,37 @@ class ClipJobResponse(BaseModel):
         )
 
 
+class JobHistoryResponse(BaseModel):
+    """The newest jobs first."""
+
+    jobs: list[JobResponse]
+
+
+class TemporaryFilesResponse(BaseModel):
+    """Space taken by temporary files and by the downloads kept on purpose."""
+
+    temporary_bytes: int
+    kept_bytes: int
+
+
+class ClearFilesBody(BaseModel):
+    """What to delete: temporary files, and optionally the kept downloads."""
+
+    include_kept: bool = False
+
+
+class ClearFilesResponse(TemporaryFilesResponse):
+    """What was freed, and what is left."""
+
+    freed_bytes: int
+
+
+class StartJobBody(BaseModel):
+    """Body of `POST /api/jobs`: the video the person is looking at."""
+
+    source_id: str | None = None
+
+
 class ProgressEventResponse(BaseModel):
     """One progress update (also the payload of the SSE stream)."""
 
@@ -368,6 +403,8 @@ class JobResponse(BaseModel):
     download_mode: str
     keep_downloads: bool
     output_dir: str
+    # ISO time in UTC.
+    created_at: str
     progress: ProgressEventResponse
     clips: list[ClipJobResponse]
 
@@ -383,6 +420,7 @@ class JobResponse(BaseModel):
             download_mode=job.download_mode.value,
             keep_downloads=job.keep_downloads,
             output_dir=output_dir,
+            created_at=job.created_at,
             progress=ProgressEventResponse.from_domain(snapshot_event(job)),
             clips=[ClipJobResponse.from_domain(clip) for clip in job.clips],
         )
@@ -443,7 +481,10 @@ class CaptionsResponse(BaseModel):
     revision: int
     exists: bool
     outdated: bool
-    model_ready: bool
+    # The speech models already downloaded to this PC.
+    ready_models: list[CaptionQuality]
+    # The model of the stored captions (the one being downloaded or used while writing).
+    quality: CaptionQuality
     clips: list[ClipCaptionsModel]
 
     @classmethod
@@ -464,7 +505,8 @@ class CaptionsResponse(BaseModel):
             revision=view.revision,
             exists=view.exists,
             outdated=view.outdated,
-            model_ready=view.model_ready,
+            ready_models=list(view.ready_models),
+            quality=view.quality,
             clips=[
                 ClipCaptionsModel(
                     clip_number=clip.clip_number,

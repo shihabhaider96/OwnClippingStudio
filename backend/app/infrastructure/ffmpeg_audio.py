@@ -6,8 +6,7 @@ import logging
 from pathlib import Path
 
 from app.application.job_ports import CancelToken, StepFailedError
-from app.infrastructure.ffmpeg_commands import render_threads
-from app.infrastructure.process import run_streaming
+from app.infrastructure.process import media_threads, run_streaming
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +18,7 @@ def build_audio_command(media: Path, start: float, length: float, target: Path) 
     """The FFmpeg command writing `length` seconds from `start` as a mono 16 kHz wave file."""
     return [
         *["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"],
-        *["-threads", str(render_threads())],
+        *["-threads", str(media_threads())],
         *["-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", str(media)],
         *["-vn", "-ac", "1", "-ar", _SAMPLE_RATE, "-c:a", "pcm_s16le", str(target)],
     ]

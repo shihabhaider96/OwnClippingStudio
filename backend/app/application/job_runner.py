@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import shutil
 from pathlib import Path
@@ -18,6 +19,7 @@ from app.application.job_ports import (
     StepFailedError,
 )
 from app.domain.clip_settings import OutputMode
+from app.domain.disk_estimate import says_disk_full
 from app.domain.download_plan import DownloadMode, cache_key, is_finished_download
 from app.domain.job import (
     ClipJob,
@@ -32,6 +34,14 @@ from app.domain.job import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def unexpected_failure(error: Exception) -> StepFailedError:
+    """The failure to record for an error no step foresaw; a full drive is named as such."""
+    full = (isinstance(error, OSError) and error.errno == errno.ENOSPC) or says_disk_full(
+        str(error)
+    )
+    return StepFailedError("disk_full" if full else "unexpected", str(error))
 
 
 def find_cached(cache_dir: Path, key: str) -> Path | None:
@@ -51,18 +61,18 @@ def cleanup_leftovers(folders: JobFolders) -> None:
     """
     if folders.temp.is_dir():
         for path in folders.temp.iterdir():
-            _delete(path)
+            delete_path(path)
     if folders.output.is_dir():
         for path in folders.output.glob("*.part"):
-            _delete(path)
+            delete_path(path)
     if folders.cache.is_dir():
         for path in folders.cache.iterdir():
             # A cache key has no dot, so a finished download is named exactly `<key>.<extension>`.
             if not is_finished_download(path.name, path.name.split(".", 1)[0]):
-                _delete(path)
+                delete_path(path)
 
 
-def _delete(path: Path) -> None:
+def delete_path(path: Path) -> None:
     """Remove a file or folder, ignoring one that is already gone or still locked."""
     try:
         if path.is_dir():
@@ -136,7 +146,7 @@ class JobRunner:
                 self._stopped(state)
             else:
                 logger.exception("Job %s crashed", job.id)
-                self._fail_all(state, StepFailedError("unexpected", str(error)))
+                self._fail_all(state, unexpected_failure(error))
         finally:
             # An up-front download that is not kept lives in the temp folder: removed here too.
             cleanup_job_temp(self._folders, job.id)
@@ -165,6 +175,7 @@ class JobRunner:
         state.prepared = 0.0
 
         def on_progress(fraction: float | None) -> None:
+            """Remember and publish how far the full download is."""
             state.prepared = fraction if fraction is not None else state.prepared
             self._emit(state, None, JobStep.DOWNLOADING, fraction)
 
@@ -206,10 +217,10 @@ class JobRunner:
         except Exception as error:
             state.cancel.raise_if_cancelled()
             logger.exception("Clip %s crashed", clip.position)
-            self._mark_failed(state, clip, StepFailedError("unexpected", str(error)))
+            self._mark_failed(state, clip, unexpected_failure(error))
         finally:
             for path in context.temp_files:
-                _delete(path)
+                delete_path(path)
 
     def _mark_failed(self, state: _RunState, clip: ClipJob, error: StepFailedError) -> None:
         """Record why a clip failed and tell the listeners."""
@@ -222,6 +233,7 @@ class JobRunner:
         """A callback the step calls with its own 0..1 progress."""
 
         def report(fraction: float | None) -> None:
+            """Publish the progress of this step."""
             self._emit(state, clip, step, fraction)
 
         return report
@@ -329,4 +341,4 @@ def cleanup_job_temp(folders: JobFolders, job_id: str) -> None:
     """Delete the temporary files of a job (its clip downloads and its up-front download)."""
     if folders.temp.is_dir():
         for path in folders.temp.glob(f"{job_id}_*"):
-            _delete(path)
+            delete_path(path)

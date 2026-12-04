@@ -14,6 +14,9 @@ export type CaptionSource = 'auto' | 'own'
 /** The spoken language for speech-to-text. */
 export type CaptionLanguage = 'auto' | 'en' | 'ur' | 'hi' | 'ar' | 'es' | 'fr' | 'de' | 'tr'
 
+/** Which speech model writes the captions: `fast` (base) or `better` (small). */
+export type CaptionQuality = 'fast' | 'better'
+
 /** Everything chosen for captions. */
 export interface CaptionSettingsData {
   template: CaptionTemplate
@@ -24,6 +27,7 @@ export interface CaptionSettingsData {
   language: CaptionLanguage
   /** Also save an `.srt` file next to each clip. */
   saveSubtitleFile: boolean
+  quality: CaptionQuality
 }
 
 /** The caption choices of a new video: no captions. */
@@ -35,6 +39,7 @@ export const DEFAULT_CAPTION_SETTINGS: Readonly<CaptionSettingsData> = {
   source: 'auto',
   language: 'auto',
   saveSubtitleFile: false,
+  quality: 'fast',
 }
 
 /** The caption choices as the backend sends them (snake_case). */
@@ -93,8 +98,10 @@ export interface CaptionsData {
   exists: boolean
   /** The clips changed after the captions were written. */
   outdated: boolean
-  /** The speech model is already on this PC. */
-  modelReady: boolean
+  /** The speech models already downloaded to this PC. */
+  readyModels: CaptionQuality[]
+  /** The model of these captions (the one being downloaded or used while writing). */
+  quality: CaptionQuality
   /** The current clips with their lines; empty while there are no captions that fit them. */
   clips: ClipCaptions[]
 }
@@ -112,7 +119,8 @@ interface CaptionsDto {
   revision: number
   exists: boolean
   outdated: boolean
-  model_ready: boolean
+  ready_models: CaptionQuality[]
+  quality: CaptionQuality
   clips: {
     clip_number: number
     length_ms: number
@@ -134,7 +142,8 @@ function fromDto(dto: CaptionsDto): CaptionsData {
     revision: dto.revision,
     exists: dto.exists,
     outdated: dto.outdated,
-    modelReady: dto.model_ready,
+    readyModels: dto.ready_models,
+    quality: dto.quality,
     clips: dto.clips.map((clip) => ({
       clipNumber: clip.clip_number,
       lengthMs: clip.length_ms,

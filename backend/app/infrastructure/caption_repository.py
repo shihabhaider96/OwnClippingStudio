@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.domain.caption_job import CaptionSession, CaptionStatus
-from app.domain.caption_settings import CaptionLanguage
+from app.domain.caption_settings import CaptionLanguage, CaptionQuality
 from app.domain.captions import CaptionLine, Captions, CaptionWord, ClipCaptions
 from app.domain.clip_settings import ClipRange
 from app.infrastructure import database
@@ -75,6 +75,7 @@ class SqliteCaptionRepository:
             status=CaptionStatus(row["status"]),
             error=row["error"],
             revision=row["revision"],
+            quality=CaptionQuality(row["quality"]),
         )
 
     def save(self, session: CaptionSession) -> None:
@@ -88,14 +89,15 @@ class SqliteCaptionRepository:
             session.error,
             session.revision,
             datetime.now(UTC).isoformat(),
+            session.quality.value,
         )
         connection = database.connect(self._db_path)
         try:
             with connection:
                 connection.execute(
                     "INSERT OR REPLACE INTO caption_session (id, source, ranges, captions,"
-                    " language, status, error, revision, updated_at)"
-                    " VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " language, status, error, revision, updated_at, quality)"
+                    " VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     values,
                 )
         finally:

@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import StoryScenario from '@/core/design-system/story/StoryScenario.vue'
+import ThemePair from '@/core/design-system/story/ThemePair.vue'
 import { useJobStore } from './jobStore'
-import ResultsScenario from './story/ResultsScenario.vue'
 import ResultsView from './ResultsView.vue'
 import { makeClip, makeJob, storage } from './resultsFixtures'
 
 const store = useJobStore()
 store.storage = storage
+
+/** An older job, so the history card shows. */
+const older = { ...makeJob('done', [makeClip(1, 'done')], 100), id: 'j0', title: 'Older talk' }
 
 const scenarios = {
   Loading: () => {
@@ -48,6 +52,11 @@ const scenarios = {
     store.loading = false
     store.job = makeJob('failed', [makeClip(1, 'failed')], 100, 'all_clips_failed')
   },
+  'With older jobs': () => {
+    store.loading = false
+    store.job = makeJob('done', [makeClip(1, 'done'), makeClip(2, 'done')], 100)
+    store.history = [store.job, older]
+  },
   Stopped: () => {
     store.loading = false
     store.job = makeJob('cancelled', [makeClip(1, 'done'), makeClip(2, 'cancelled')], 50)
@@ -58,10 +67,8 @@ const scenarios = {
 <template>
   <Story title="Features/ResultsView">
     <Variant v-for="(show, name) in scenarios" :key="name" :title="name">
-      <template #default>
-        <ResultsScenario :apply="show" />
-        <ResultsView />
-      </template>
+      <StoryScenario :apply="show" />
+      <ThemePair><ResultsView /></ThemePair>
     </Variant>
   </Story>
 </template>

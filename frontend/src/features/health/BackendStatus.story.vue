@@ -1,20 +1,21 @@
 <script setup lang="ts">
+import ThemePair from '@/core/design-system/story/ThemePair.vue'
 import BackendStatus from './BackendStatus.vue'
 </script>
 
 <template>
   <Story title="Health/BackendStatus">
     <Variant title="Checking">
-      <BackendStatus state="checking" :missing-tools="[]" />
+      <ThemePair><BackendStatus state="checking" :missing-tools="[]" /></ThemePair>
     </Variant>
     <Variant title="Connected">
-      <BackendStatus state="connected" :missing-tools="[]" />
+      <ThemePair><BackendStatus state="connected" :missing-tools="[]" /></ThemePair>
     </Variant>
     <Variant title="Tools missing">
-      <BackendStatus state="connected" :missing-tools="['ffmpeg', 'ffprobe']" />
+      <ThemePair><BackendStatus state="connected" :missing-tools="['ffmpeg', 'deno']" /></ThemePair>
     </Variant>
     <Variant title="Unreachable (error)">
-      <BackendStatus state="unreachable" :missing-tools="[]" />
+      <ThemePair><BackendStatus state="unreachable" :missing-tools="[]" /></ThemePair>
     </Variant>
   </Story>
 </template>

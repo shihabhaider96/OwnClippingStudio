@@ -26,6 +26,7 @@ class Reader:
     """Canned metadata reader."""
 
     def __init__(self) -> None:
+        """A landscape video that a test can change."""
         self.info: dict[str, Any] = {
             "title": "Talk",
             "duration": 100,
@@ -35,6 +36,7 @@ class Reader:
         }
 
     def read(self, url: str) -> dict[str, Any]:
+        """Answer with the configured metadata."""
         return self.info
 
 
@@ -42,6 +44,7 @@ class Probe:
     """Canned file probe (a vertical phone video)."""
 
     def probe(self, path: str) -> MediaFileInfo:
+        """Every file is a vertical minute."""
         return MediaFileInfo(60.0, True, 1080, 1920)
 
 
@@ -49,9 +52,11 @@ class Resolver:
     """Canned stream finder."""
 
     def __init__(self) -> None:
+        """Remember the links asked for."""
         self.urls: list[str] = []
 
     def resolve(self, url: str) -> StreamLocation:
+        """Answer with a made-up stream address."""
         self.urls.append(url)
         return StreamLocation("https://cdn.example/video.mp4", {"User-Agent": "x"})
 
@@ -60,10 +65,12 @@ class Grabber:
     """Records what it was asked and returns fake JPEG bytes."""
 
     def __init__(self) -> None:
+        """Remember the frames asked for."""
         self.calls: list[tuple[StreamLocation, float, str]] = []
         self.error: PreviewError | None = None
 
     def grab(self, source: StreamLocation, seconds: float, video_filter: str) -> bytes:
+        """Answer with a tiny stand-in picture, or fail as told."""
         if self.error:
             raise self.error
         self.calls.append((source, seconds, video_filter))
@@ -276,6 +283,7 @@ def test_probe_reports_the_size_a_person_sees() -> None:
     from app.infrastructure.media_probe import parse_probe_output
 
     def info(stream: dict[str, Any]) -> MediaFileInfo:
+        """Probe result of one video stream with these properties."""
         stream = {"codec_type": "video", "width": 1920, "height": 1080, **stream}
         return parse_probe_output(json.dumps({"format": {"duration": "9"}, "streams": [stream]}))
 

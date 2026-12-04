@@ -13,13 +13,14 @@ defineProps<{
 /** True when the switch is on. */
 const model = defineModel<boolean>({ required: true })
 
+const labelId = useId()
 const hintId = useId()
 </script>
 
 <template>
   <label class="switch-field" :class="{ 'switch-field--disabled': disabled }">
     <span class="switch-field__text">
-      <span class="switch-field__label">{{ label }}</span>
+      <span :id="labelId" class="switch-field__label">{{ label }}</span>
       <span v-if="hint" :id="hintId" class="switch-field__hint">{{ hint }}</span>
     </span>
     <input
@@ -28,6 +29,7 @@ const hintId = useId()
       type="checkbox"
       role="switch"
       :disabled="disabled"
+      :aria-labelledby="labelId"
       :aria-describedby="hint ? hintId : undefined"
     />
     <span class="switch-field__track" aria-hidden="true"><span class="switch-field__knob" /></span>

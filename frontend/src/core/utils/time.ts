@@ -31,6 +31,16 @@ export function parseTime(text: string): number | null {
 }
 
 /**
+ * A date and time for people, such as "Dec 4, 2026, 2:20 PM", in the PC's time zone.
+ * @returns an empty text when `iso` is not a date.
+ */
+export function formatDateTime(iso: string, locale: string): string {
+  const moment = new Date(iso)
+  if (Number.isNaN(moment.getTime())) return ''
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(moment)
+}
+
+/**
  * Formats a moment for the clip list: `mm:ss` for videos under an hour, `h:mm:ss` otherwise, so
  * every row of one list has the same shape (`00:30`, or `1:02:05` in a long video).
  * @param seconds the moment to show

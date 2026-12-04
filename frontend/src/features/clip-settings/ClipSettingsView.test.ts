@@ -67,7 +67,7 @@ describe('ClipSettingsView', () => {
     expect(wrapper.find('.primary-button').attributes('disabled')).toBeUndefined()
     expect(wrapper.text()).toContain('Clip 1: 00:00 – 00:30')
     expect(wrapper.text()).toContain('The last clip is only 0:00:10 long')
-    expect(wrapper.find('[role="status"].clip-settings__summary').text()).toBe(
+    expect(wrapper.find('[role="status"].summary-note').text()).toBe(
       '4 clips of 0:00:30 each, Fit with blur',
     )
   })
@@ -77,7 +77,7 @@ describe('ClipSettingsView', () => {
     const manual = wrapper.findAll('[role="radio"]').find((r) => r.text() === 'Manual')
     await manual?.trigger('click')
     expect(wrapper.text()).toContain('Editing clip 1')
-    expect(wrapper.find('[role="status"].clip-settings__summary').text()).toBe(
+    expect(wrapper.find('[role="status"].summary-note').text()).toBe(
       '1 clip, 0:00:30 in total, Fit with blur',
     )
   })

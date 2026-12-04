@@ -39,6 +39,8 @@ class Runtime:
     opener: FolderOpener
     previews: StylePreviewService
     captions: CaptionService
+    # Shared by clip jobs, previews, captions and housekeeping: one heavy thing at a time.
+    slot: HeavySlot
 
 
 def build_runtime(settings: Settings) -> Runtime:
@@ -79,4 +81,5 @@ def build_runtime(settings: Settings) -> Runtime:
             folders,
             slot,
         ),
+        slot,
     )

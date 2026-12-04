@@ -11,6 +11,7 @@ import {
   CAPTION_HIGHLIGHTS,
   CAPTION_LANGUAGES,
   CAPTION_POSITIONS,
+  CAPTION_QUALITIES,
   CAPTION_SIZES,
   CAPTION_SOURCES,
   CAPTION_TEMPLATES,
@@ -142,7 +143,22 @@ const writing = computed(() => props.captions !== null && isWriting(props.captio
           @update:model-value="emit('change', { language: $event })"
         />
       </div>
+      <div v-if="settings.source === 'auto'" class="caption-section__group">
+        <SectionHeader
+          :level="3"
+          :title="t('captions.qualityTitle')"
+          :description="t(`captions.qualityHints.${settings.quality}`)"
+        />
+        <SegmentedSelector
+          :label="t('captions.qualityTitle')"
+          :options="named('qualities', CAPTION_QUALITIES)"
+          :model-value="settings.quality"
+          :disabled="disabled || writing"
+          @update:model-value="emit('change', { quality: $event })"
+        />
+      </div>
       <CaptionStatusPanel
+        :quality="settings.quality"
         :captions="captions"
         :source="settings.source"
         :error="error"

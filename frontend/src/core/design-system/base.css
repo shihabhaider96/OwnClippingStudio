@@ -26,12 +26,26 @@ p {
   outline-offset: var(--focus-ring-offset);
 }
 
-/* Utility used by components to keep text for screen readers only. */
-.visually-hidden {
+/* Utilities that keep text for screen readers only: always, until it gets keyboard focus (skip
+   links), or only in narrow windows. This is the one place that hides text this way. */
+.visually-hidden,
+.visually-hidden-until-focus:not(:focus) {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Media queries cannot read CSS variables, so the breakpoint is written out here. */
+@media (max-width: 40rem) {
+  .visually-hidden-narrow {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

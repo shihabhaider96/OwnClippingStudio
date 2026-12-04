@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from app.domain.caption_settings import CaptionLanguage
+from app.domain.caption_settings import CaptionLanguage, CaptionQuality
 from app.domain.captions import Captions
 from app.domain.clip_settings import ClipRange
 from app.domain.source import Source
@@ -71,6 +71,7 @@ class CaptionSession:
     error: str | None = None
     # Grows with every change of the lines, so the preview knows when to be made again.
     revision: int = 0
+    quality: CaptionQuality = CaptionQuality.FAST
 
 
 @dataclass(frozen=True, slots=True)

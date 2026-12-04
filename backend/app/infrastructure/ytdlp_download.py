@@ -12,9 +12,10 @@ import sys
 from pathlib import Path
 
 from app.application.job_ports import CancelToken, ProgressCallback, StepFailedError
+from app.domain.disk_estimate import says_disk_full
 from app.domain.download_plan import is_finished_download
 from app.domain.source import classify_ytdlp_error
-from app.infrastructure.process import run_streaming
+from app.infrastructure.process import media_threads, run_streaming
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,8 @@ _PROGRESS_TEMPLATE = (
 _AUDIO_FORMAT = "ba/w/b"
 _NUMBER = re.compile(r"^\d+(\.\d+)?$")
 _FRAGMENTS_AT_ONCE = "4"
+# A connection that sends nothing for this long counts as lost, so a job never hangs for ever.
+_SOCKET_TIMEOUT_SECONDS = 30
 
 
 def build_download_command(
@@ -46,6 +49,12 @@ def build_download_command(
         sys.executable,
         *["-m", "yt_dlp", "--ignore-config", "--no-playlist", "--no-warnings", "--newline"],
         *["--no-mtime", "--retries", "5", "--fragment-retries", "5"],
+        *["--socket-timeout", str(_SOCKET_TIMEOUT_SECONDS)],
+        # The FFmpeg that yt-dlp starts to cut sections does not know that option; without its own
+        # limit (in microseconds) it waits for ever on a connection that went silent.
+        *["--downloader-args", f"ffmpeg_i:-rw_timeout {_SOCKET_TIMEOUT_SECONDS * 1_000_000}"],
+        # It also stays within the app's thread limit.
+        *["--downloader-args", f"ffmpeg_o:-threads {media_threads()}"],
         *["-N", _FRAGMENTS_AT_ONCE],
         *(
             ["-f", _AUDIO_FORMAT]
@@ -135,6 +144,7 @@ class YtDlpProcessDownloader:
         target_stem.parent.mkdir(parents=True, exist_ok=True)
 
         def on_line(line: str) -> None:
+            """Report the progress lines of yt-dlp."""
             fraction = parse_progress_line(line)
             if fraction is not None:
                 on_progress(fraction)
@@ -144,5 +154,6 @@ class YtDlpProcessDownloader:
         found = find_downloaded(target_stem)
         if code != 0 or found is None:
             logger.warning("yt-dlp failed (%s): %s", code, tail)
-            raise StepFailedError(classify_ytdlp_error(tail).value, tail)
+            reason = "disk_full" if says_disk_full(tail) else classify_ytdlp_error(tail).value
+            raise StepFailedError(reason, tail)
         return found

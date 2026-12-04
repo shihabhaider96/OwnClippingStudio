@@ -9,6 +9,7 @@ from app.domain.clip_settings import OutputMode
 from app.domain.crop_path import CropKeyframe, CropPath
 from app.infrastructure import ffmpeg_commands as fc
 from app.infrastructure.face_finder import faces_from_boxes, sample_size
+from app.infrastructure.process import media_threads
 from app.infrastructure.ytdlp_download import (
     build_download_command,
     find_downloaded,
@@ -110,7 +111,7 @@ def test_render_command_cuts_exactly_and_encodes_well() -> None:
     assert command[command.index("-c:v") + 1] == "libx264"
     assert command[command.index("-c:a") + 1] == "aac"
     assert command[command.index("-pix_fmt") + 1] == "yuv420p"
-    assert command[command.index("-threads") + 1] == str(fc.render_threads())
+    assert command[command.index("-threads") + 1] == str(media_threads())
     assert "0:a:0?" in command  # audio is optional
     assert command[command.index("-vf") + 1] == "scale=2:2"
     assert command[-1] == "out.mp4.part"
@@ -125,7 +126,7 @@ def test_a_long_filter_is_passed_as_a_file() -> None:
 
 
 def test_threads_leave_one_core_free() -> None:
-    assert fc.render_threads() >= 1
+    assert media_threads() >= 1
 
 
 def test_progress_seconds() -> None:

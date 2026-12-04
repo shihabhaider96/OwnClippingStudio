@@ -43,6 +43,13 @@ const resolution = computed(() =>
 const liveLabel = computed(() =>
   props.source.liveStatus === 'not_live' ? null : t(`source.live.${props.source.liveStatus}`),
 )
+
+/** Says why "Next" stays off when the length is the reason (live streams explain themselves). */
+const lengthProblem = computed(() => {
+  const { isClippable, liveStatus, durationSeconds } = props.source
+  if (isClippable || (liveStatus !== 'not_live' && liveStatus !== 'was_live')) return null
+  return durationSeconds === null ? t('source.unknownLength') : t('source.tooShort')
+})
 </script>
 
 <template>
@@ -74,7 +81,8 @@ const liveLabel = computed(() =>
         >
           {{ t('source.folderLabel') }} {{ source.folder }}
         </p>
-        <p v-if="liveLabel" class="source-card__live">{{ liveLabel }}</p>
+        <p v-if="liveLabel" class="source-card__warning">{{ liveLabel }}</p>
+        <p v-if="lengthProblem" class="source-card__warning">{{ lengthProblem }}</p>
       </div>
     </div>
     <div class="source-card__actions">
@@ -115,7 +123,7 @@ const liveLabel = computed(() =>
   overflow-wrap: anywhere;
 }
 
-.source-card__live {
+.source-card__warning {
   margin-top: var(--space-1);
   color: var(--color-warning);
   font-size: var(--font-size-sm);

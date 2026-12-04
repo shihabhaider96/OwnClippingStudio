@@ -205,7 +205,7 @@ Automated tests use fakes and temporary folders only.
 | 6 | Results: progress, play, download, delete, retry, open folder, cleanup | ✅ |
 | 7 | Style: intro/outro templates with preview | ✅ |
 | 8 | Captions: faster-whisper, editor, caption styles, .srt | ✅ |
-| 9 | Polish + testing: edge cases, long videos, live streams, README | ⬜ |
+| 9 | Polish + testing: edge cases, long videos, live streams, README | ✅ |
 
 Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
@@ -213,9 +213,10 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** None (Task 9 is next)
-**Last completed task:** Task 8: captions (2026-12-04).
-**Overall state:** Skeleton runs end to end. Frontend and backend lint, type-check, tests and build pass.
+**Current task:** None (the roadmap is complete)
+**Last completed task:** Task 9: polish and testing (2026-12-04).
+**Overall state:** The app is complete. Frontend and backend lint, type-check, tests, build and `story:build` pass.
+Open limitations are listed in README.md.
 
 ### What works now
 - `scripts/check-tools.ps1` (Python 3.12, Node, FFmpeg, ffprobe on PATH; yt-dlp is checked as a package in `backend/.venv`; winget hints) and
@@ -292,6 +293,13 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
   orders lines left to right (right-to-left lines get a Unicode embedding), shapes a line by its first letter (a
   Hindi line with a Latin start is drawn in two pieces) and cannot draw Nastaliq fonts.
 - Automated WCAG AA check: `tokens.contrast.test.ts` reads `tokens.css` (light + dark) and asserts 4.5:1 text, 3:1 UI.
+- Task 9: caption quality (`CaptionQuality` fast/better, migration `0007`, `ready_models`; one `Transcriber.open`
+  session per caption job). `GET /api/temporary-files`, `POST .../clear`, `POST /api/tools/yt-dlp/update` in
+  `api/maintenance.py` / `application/maintenance.py` (refused as `busy` while jobs or captions run; startup removes
+  leftovers). `GET /api/jobs` = history (50). `POST /api/jobs` takes `source_id`. Frontend: `features/settings`,
+  `JobHistoryList`, `useModalDialog` / `ModalDialog`, `useOnTabVisible`, `focusMainContent`, skip link and hidden h1.
+- Children cannot outlive the app (`infrastructure/process_group.py`, Windows job object). FFmpeg inside yt-dlp has
+  `-rw_timeout`. `OWNCLIPPING_PORT` moves backend and Vite proxy; `start.ps1` refuses a taken port.
 - Data lives in `data/` (db, temp, output, models), git-ignored.
 
 ### Important notes for the next task
@@ -307,8 +315,9 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 - Use the existing components and tokens; never raw colors, spacing or font sizes. New stories wrap each state in `ThemePair`.
 - Tests that mount components need the i18n plugin; `src/test-setup.ts` stubs `matchMedia` and the `<dialog>` API for jsdom.
 - `AppShell` slots: `brand`, `steps`, `tools`, `settings`, `preview` (optional), `actions`.
-- ffmpeg, ffprobe and Python 3.12 are installed on the dev PC; `/api/health` shows all three tools available.
-- There is only one yt-dlp: the Python package in `backend/.venv`. No `yt-dlp` command on PATH is needed.
+- ffmpeg, ffprobe, Python 3.12 and Deno are installed on the dev PC; `/api/health` shows all tools available.
+- There is only one yt-dlp: the Python package in `backend/.venv` (`yt-dlp[default]`, a minimum version so updates are
+  kept). No `yt-dlp` command on PATH is needed. Deno on PATH is required for YouTube.
 - Tests that read files use `process.cwd()` (vitest runs from `frontend/`); `?raw` CSS imports are empty under vitest.
 - Add DB changes as a new numbered migration; never edit a shipped one.
 - Histoire story tests run (dev deps `@vitest/browser-playwright`, `playwright` + Chromium); run `npx playwright install chromium` on a new PC.

@@ -82,6 +82,8 @@ const message = computed(() => props.error ?? props.hint)
 <style scoped>
 .text-field {
   display: grid;
+  /* Side by side with a taller field, the label and input must not drift apart. */
+  align-content: start;
   gap: var(--space-1);
 }
 
@@ -91,6 +93,9 @@ const message = computed(() => props.error ?? props.hint)
 }
 
 .text-field__input {
+  /* A browser gives inputs a width of their own, which would spill out of a narrow field. */
+  inline-size: 100%;
+  min-inline-size: 0;
   min-height: var(--size-control);
   padding: 0 var(--space-3);
   border: var(--border-width) solid var(--color-border-strong);

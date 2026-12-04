@@ -89,6 +89,7 @@ def test_classify_ytdlp_error(message: str, code: str) -> None:
 
 
 def _info(**overrides: Any) -> dict[str, Any]:
+    """Metadata as yt-dlp returns it, with changes."""
     info: dict[str, Any] = {
         "title": "My talk",
         "channel": "My Channel",
@@ -119,6 +120,25 @@ def test_source_from_info_maps_metadata() -> None:
     assert source.youtube_video_id == VIDEO_ID
     assert source.available_heights == (1080, 720)
     assert source.is_clippable
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Error opening input files: Error number -138 occurred\nERROR: ffmpeg exited with code 1",
+        "Got error: Failed to establish a new connection: [WinError 10061]. Giving up",
+        "Got error: 145 bytes read, 626 more expected. Giving up after 5 retries",
+        "Error opening input files: I/O error. ffmpeg exited with code 4294967291",
+    ],
+)
+def test_classify_lost_connection_as_no_internet(message: str) -> None:
+    """Messages seen when the connection was cut during a real download."""
+    assert classify_ytdlp_error(message) is SourceErrorCode.NO_INTERNET
+
+
+def test_source_from_info_video_under_a_second_is_not_clippable() -> None:
+    """The shortest clip is one second, so half a second of video offers nothing."""
+    assert not source_from_info("id", "https://a.com/v", _info(duration=0.5)).is_clippable
 
 
 def test_source_from_info_four_hour_video_is_clippable() -> None:

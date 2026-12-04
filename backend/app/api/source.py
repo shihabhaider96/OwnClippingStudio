@@ -15,21 +15,18 @@ from app.api.schemas import (
     FileRequest,
     LinkRequest,
     SourceResponse,
-    UpdateYtDlpResponse,
 )
 from app.application.job_ports import ThumbnailMaker
 from app.application.source_ports import (
     MediaProbe,
     MetadataReader,
     SourceRepository,
-    YtDlpUpdater,
 )
 from app.application.source_use_cases import (
     ClearSource,
     GetCurrentSource,
     ReadLinkMetadata,
     RegisterLocalFile,
-    UpdateYtDlp,
 )
 from app.config import Settings
 from app.domain.source import SourceError, SourceErrorCode, SourceKind
@@ -37,7 +34,6 @@ from app.infrastructure.file_picker import TkFilePicker
 from app.infrastructure.media_probe import FfprobeMediaProbe
 from app.infrastructure.source_repository import SqliteSourceRepository
 from app.infrastructure.ytdlp_reader import YtDlpMetadataReader
-from app.infrastructure.ytdlp_update import PipYtDlpUpdater
 
 router = APIRouter(
     prefix="/source",
@@ -101,11 +97,6 @@ def get_media_probe() -> MediaProbe:
 def get_file_picker() -> FilePicker:
     """Native file dialog; override in tests."""
     return TkFilePicker()
-
-
-def get_updater() -> YtDlpUpdater:
-    """yt-dlp updater (pip); override in tests."""
-    return PipYtDlpUpdater()
 
 
 def get_thumbnails(request: Request) -> ThumbnailMaker:
@@ -207,14 +198,3 @@ def file_thumbnail(
     if picture is None:
         return Response(status_code=404)
     return FileResponse(picture, media_type="image/jpeg")
-
-
-update_router = APIRouter(prefix="/tools", tags=["tools"])
-
-
-@update_router.post("/yt-dlp/update", response_model=UpdateYtDlpResponse)
-def update_yt_dlp(
-    updater: Annotated[YtDlpUpdater, Depends(get_updater)],
-) -> UpdateYtDlpResponse:
-    """Update yt-dlp (the usual fix when a site changed) and report the new version."""
-    return UpdateYtDlpResponse(version=UpdateYtDlp(updater).execute())

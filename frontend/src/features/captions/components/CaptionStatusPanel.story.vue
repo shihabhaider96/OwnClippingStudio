@@ -3,11 +3,18 @@ import ThemePair from '@/core/design-system/story/ThemePair.vue'
 import { noCaptions, outdatedCaptions, writingCaptions, writtenCaptions } from '../captionFixtures'
 import CaptionStatusPanel from './CaptionStatusPanel.vue'
 
+const nothingDownloaded = { ...noCaptions, readyModels: [] }
+
 const states = {
   'Nothing written yet': { captions: noCaptions, source: 'auto' },
   'First use (model download ahead)': {
-    captions: { ...noCaptions, modelReady: false },
+    captions: nothingDownloaded,
     source: 'auto',
+  },
+  'Better model not downloaded yet': {
+    captions: noCaptions,
+    source: 'auto',
+    quality: 'better',
   },
   'Downloading the model': {
     captions: {
@@ -37,7 +44,7 @@ const states = {
 <template>
   <Story title="Features/Captions/CaptionStatusPanel">
     <Variant v-for="(state, name) in states" :key="name" :title="name">
-      <ThemePair><CaptionStatusPanel v-bind="state" /></ThemePair>
+      <ThemePair><CaptionStatusPanel quality="fast" v-bind="state" /></ThemePair>
     </Variant>
   </Story>
 </template>

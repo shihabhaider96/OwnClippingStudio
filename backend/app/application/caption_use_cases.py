@@ -17,6 +17,7 @@ from app.domain.caption_job import (
     CaptionSession,
     CaptionStatus,
 )
+from app.domain.caption_settings import CaptionQuality
 from app.domain.captions import CaptionLine, Captions, fingerprint_of, is_outdated, video_key
 from app.domain.clip_settings import ClipRange, clips_of, whole_seconds
 from app.domain.clip_style import ClipStyle
@@ -60,7 +61,8 @@ class ClipLines:
 class CaptionsView:
     """Everything the Style step shows about captions."""
 
-    model_ready: bool
+    ready_models: tuple[CaptionQuality, ...]
+    quality: CaptionQuality = CaptionQuality.FAST
     status: CaptionStatus = CaptionStatus.IDLE
     error: str | None = None
     progress: CaptionProgress | None = None
@@ -95,7 +97,7 @@ class CaptionActions:
         try:
             source, ranges = self._request()
         except CaptionError:
-            return CaptionsView(model_ready=self._service.model_ready)
+            return CaptionsView(self._service.ready_models)
         return self._view(source, ranges)
 
     def generate(self) -> CaptionsView:
@@ -107,7 +109,8 @@ class CaptionActions:
         source, ranges = self._request()
         style = self._styles.current(source.id) or ClipStyle()
         session = empty_session(source, ranges, self._next_revision())
-        self._service.start(replace(session, language=style.captions.language))
+        chosen = style.captions
+        self._service.start(replace(session, language=chosen.language, quality=chosen.quality))
         return self._view(source, ranges)
 
     def cancel(self) -> CaptionsView:
@@ -179,9 +182,9 @@ class CaptionActions:
         with self._service.lock:
             session = self._captions.current()
             progress = self._service.progress()
-        ready = self._service.model_ready
+        ready = self._service.ready_models
         if session is None or not belongs_to(session, source):
-            return CaptionsView(model_ready=ready)
+            return CaptionsView(ready)
         captions = usable_captions(session, source, ranges)
         clips: tuple[ClipLines, ...] = ()
         if captions is not None:
@@ -190,7 +193,8 @@ class CaptionActions:
                 for number, clip in enumerate(ranges, start=1)
             )
         return CaptionsView(
-            model_ready=ready,
+            ready_models=ready,
+            quality=session.quality,
             status=session.status,
             error=session.error,
             progress=progress if session.status.is_active else None,
