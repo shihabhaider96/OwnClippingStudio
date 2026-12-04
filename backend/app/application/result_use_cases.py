@@ -43,7 +43,7 @@ def file_size(path: str | None) -> int | None:
 
 
 def clip_file(job: Job, position: int, folders: JobFolders) -> Path:
-    """The finished clip file, only ever from the output folder.
+    """The finished clip file, only ever from a folder this app writes (or wrote) clips into.
 
     Raises:
         JobError: `CLIP_NOT_FOUND` for an unknown clip, `CLIP_NOT_READY` when it has no file.
@@ -52,7 +52,7 @@ def clip_file(job: Job, position: int, folders: JobFolders) -> Path:
     if clip.status is not ClipStatus.DONE or not clip.output_path:
         raise JobError(JobErrorCode.CLIP_NOT_READY, f"{job.id}/{position}")
     path = Path(clip.output_path).resolve()
-    if not path.is_relative_to(folders.output.resolve()) or not path.is_file():
+    if not folders.is_clip_location(path) or not path.is_file():
         raise JobError(JobErrorCode.CLIP_NOT_READY, f"{job.id}/{position}")
     return path
 
@@ -80,8 +80,8 @@ class DeleteClip:
             raise JobError(JobErrorCode.CLIP_NOT_READY, f"{job_id}/{position}")
         if clip.output_path:
             path = Path(clip.output_path).resolve()
-            # Only files this app wrote into its output folder are ever deleted.
-            if path.is_relative_to(self._folders.output.resolve()):
+            # Only files in folders this app wrote clips into are ever deleted.
+            if self._folders.is_clip_location(path):
                 path.unlink(missing_ok=True)
                 subtitle_path(path).unlink(missing_ok=True)
         self._thumbnails.forget(f"{job_id}_{position}")
@@ -135,7 +135,7 @@ class RetryClips:
 
 
 class OpenFolder:
-    """Show the output folder in the file manager, with a clip highlighted when asked."""
+    """Show the clips folder in the file manager, with a clip highlighted when asked."""
 
     def __init__(self, jobs: JobRepository, folders: JobFolders, opener: FolderOpener) -> None:
         """Wire the store, the folders and the opener."""
@@ -144,7 +144,10 @@ class OpenFolder:
         self._opener = opener
 
     def execute(self, job_id: str, position: int | None = None) -> None:
-        """Open the folder. A clip whose file is gone just opens the folder.
+        """Open the folder that holds the clip, which may be an earlier clips folder.
+
+        A clip whose file is gone just opens the current folder.
+
 
         Raises:
             JobError: `NOT_FOUND` or `CLIP_NOT_FOUND`.
@@ -155,7 +158,7 @@ class OpenFolder:
             clip = find_clip(job, position)
             if clip.output_path and file_size(clip.output_path) is not None:
                 selected = Path(clip.output_path)
-        self._opener.open(self._folders.output, selected)
+        self._opener.open(selected.parent if selected else self._folders.output, selected)
 
 
 @dataclass(frozen=True, slots=True)

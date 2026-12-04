@@ -10,17 +10,26 @@ from app.infrastructure.disk import default_output_dir
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
+# Where folders go on this PC while nothing else was chosen, if the drive exists.
+PREFERRED_ROOT = Path("F:/OwnClipping")
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    """Folders used by the app; everything lives under one data folder that git ignores."""
+    """Where the database is, and the folders to start from.
+
+    The data folder (ignored by git) holds the database. It is also the work folder when no other
+    one applies; the folders actually in use are decided at startup and live in `JobFolders`.
+    """
 
     data_dir: Path
     # Where finished clips go; `None` means `<data>/output` (used by tests).
     output_override: Path | None = None
+    # Used instead while nothing was chosen, when their drive exists. Tests have neither.
+    preferred_work: Path | None = None
+    preferred_clips: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -69,10 +78,16 @@ def server_port() -> int:
 
 
 def load_settings() -> Settings:
-    """Read settings from the environment, defaulting to `<repo>/data`."""
+    """Read settings from the environment, defaulting to `<repo>/data` and drive F.
+
+    A separate data folder (`OWNCLIPPING_DATA_DIR`, used for test runs) switches both preferred
+    folders off, so such a run never touches the real ones.
+    """
     override = os.environ.get("OWNCLIPPING_DATA_DIR")
     output = os.environ.get("OWNCLIPPING_OUTPUT_DIR")
     return Settings(
         data_dir=Path(override) if override else _REPO_ROOT / "data",
         output_override=Path(output) if output else default_output_dir(),
+        preferred_work=None if override else PREFERRED_ROOT / "Data",
+        preferred_clips=None if override or output else PREFERRED_ROOT / "Clips",
     )

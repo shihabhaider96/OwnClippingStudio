@@ -117,7 +117,7 @@ class WhisperModelStore:
 
     def __init__(
         self,
-        models_dir: Path,
+        models_dir: Callable[[], Path],
         models: Mapping[CaptionQuality, ModelSpec] = MODELS,
         opener: Opener = _open_url,
         free_space: FreeSpace = _free_bytes,
@@ -130,7 +130,7 @@ class WhisperModelStore:
 
     def folder(self, quality: CaptionQuality) -> Path:
         """Where the model of this quality is kept."""
-        return self._models_dir / self._models[quality].folder
+        return self._models_dir() / self._models[quality].folder
 
     def is_ready(self, quality: CaptionQuality) -> bool:
         """True when every file is there (files only get their name once they are complete)."""

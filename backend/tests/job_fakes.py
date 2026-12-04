@@ -10,6 +10,8 @@ from pathlib import Path
 
 from app.application.caption_service import CaptionService
 from app.application.clip_pipeline import AcquireMedia, ClipPipeline, FindSpeaker, RenderClip
+from app.application.folders import FolderDefaults, FolderService
+from app.application.graphics import GraphicsService
 from app.application.heavy_work import HeavySlot
 from app.application.job_ports import (
     Cancelled,
@@ -28,10 +30,14 @@ from app.domain.captions import CaptionWord
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode
 from app.domain.crop_path import SubjectSample
 from app.domain.download_plan import DownloadMode
+from app.domain.graphics import GpuInfo, GpuPart, GpuReason
 from app.domain.job import ClipJob, Job, ProgressEvent
 from app.domain.source import Source, SourceKind
 from app.infrastructure.caption_repository import SqliteCaptionRepository
 from app.infrastructure.event_broker import EventBroker
+from app.infrastructure.folder_system import LocalFolderSystem
+from app.infrastructure.job_repository import SqliteJobRepository
+from app.infrastructure.storage_settings import SqliteStorageSettings
 from app.runtime import Runtime
 
 
@@ -319,9 +325,7 @@ class Engine:
 
 def make_engine(tmp_path: Path, db_path: Path) -> Engine:
     """A runner wired to fakes and a real SQLite file."""
-    from app.infrastructure.job_repository import SqliteJobRepository
-
-    folders = JobFolders(tmp_path / "temp", tmp_path / "cache", tmp_path / "out")
+    folders = JobFolders(tmp_path, tmp_path / "out")
     downloader, probe, finder, renderer = (
         FakeDownloader(),
         FakeProbe(),
@@ -336,14 +340,46 @@ def make_engine(tmp_path: Path, db_path: Path) -> Engine:
     return Engine(downloader, probe, finder, renderer, folders, runner, events)
 
 
-def make_runtime(engine: Engine, disk: FakeDisk | None = None) -> Runtime:
+class FakeGraphicsProbe:
+    """A graphics card the test describes; none at all by default."""
+
+    def __init__(
+        self,
+        gpu: GpuInfo | None = None,
+        export: GpuPart | None = None,
+        captions: GpuPart | None = None,
+    ) -> None:
+        """Take what the checks answer."""
+        self.gpu = gpu
+        self.export = export or GpuPart(GpuReason.NO_GPU)
+        self.captions = captions or GpuPart(GpuReason.NO_GPU)
+        self.checks = 0
+
+    def read_gpu(self) -> GpuInfo | None:
+        """The configured card."""
+        return self.gpu
+
+    def check_export(self) -> GpuPart:
+        """The configured answer for encoding."""
+        self.checks += 1
+        return self.export
+
+    def check_captions(self) -> GpuPart:
+        """The configured answer for speech to text."""
+        self.checks += 1
+        return self.captions
+
+
+def make_runtime(
+    engine: Engine, disk: FakeDisk | None = None, graphics: FakeGraphicsProbe | None = None
+) -> Runtime:
     """A runtime (worker + broker) around a test engine; its worker uses the engine's runner.
 
-    The captions use the database in the app's data folder, next to the engine's temp folder.
+    The database lies in the engine's work folder, which is the app's data folder.
     """
     slot = HeavySlot()
     captions = CaptionService(
-        SqliteCaptionRepository(engine.folders.temp.parent / "jobs.db"),
+        SqliteCaptionRepository(engine.folders.work / "jobs.db"),
         engine.downloader,
         engine.probe,
         FakeAudio(),
@@ -352,16 +388,34 @@ def make_runtime(engine: Engine, disk: FakeDisk | None = None) -> Runtime:
         engine.folders,
         slot,
     )
+    previews = StylePreviewService(
+        engine.downloader, engine.probe, engine.renderer, engine.folders, slot
+    )
+    chosen = SqliteStorageSettings(engine.folders.work / "jobs.db")
+    space = disk or FakeDisk()
+    storage = FolderService(
+        chosen,
+        engine.folders,
+        FolderDefaults(engine.folders.work, engine.folders.output),
+        LocalFolderSystem(),
+        space,
+        SqliteJobRepository(engine.folders.work / "jobs.db"),
+        captions,
+        previews,
+        slot,
+    )
     return Runtime(
         engine.folders,
         JobWorker(engine.runner, slot),
         EventBroker(),
-        disk or FakeDisk(),
+        space,
         FakeThumbnails(),
         FakeOpener(),
-        StylePreviewService(engine.downloader, engine.probe, engine.renderer, engine.folders, slot),
+        previews,
         captions,
         slot,
+        storage,
+        GraphicsService(graphics or FakeGraphicsProbe(), chosen),
     )
 
 

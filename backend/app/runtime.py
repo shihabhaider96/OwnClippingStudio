@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 from app.application.caption_service import CaptionService
 from app.application.clip_pipeline import AcquireMedia, ClipPipeline, FindSpeaker, RenderClip
+from app.application.folders import FolderDefaults, FolderService
+from app.application.graphics import GraphicsService
 from app.application.heavy_work import HeavySlot
 from app.application.job_ports import DiskSpace, FolderOpener, JobFolders, ThumbnailMaker
 from app.application.job_runner import JobRunner
@@ -20,8 +22,11 @@ from app.infrastructure.ffmpeg_audio import FfmpegAudioExtractor
 from app.infrastructure.ffmpeg_render import FfmpegClipRenderer
 from app.infrastructure.ffmpeg_thumbnail import FfmpegThumbnailMaker
 from app.infrastructure.folder_opener import SystemFolderOpener
+from app.infrastructure.folder_system import LocalFolderSystem
+from app.infrastructure.gpu_probe import NvidiaProbe
 from app.infrastructure.job_repository import SqliteJobRepository
 from app.infrastructure.media_probe import FfprobeMediaProbe
+from app.infrastructure.storage_settings import SqliteStorageSettings
 from app.infrastructure.whisper_model import WhisperModelStore
 from app.infrastructure.whisper_transcriber import ProcessTranscriber
 from app.infrastructure.ytdlp_download import YtDlpProcessDownloader
@@ -39,8 +44,11 @@ class Runtime:
     opener: FolderOpener
     previews: StylePreviewService
     captions: CaptionService
-    # Shared by clip jobs, previews, captions and housekeeping: one heavy thing at a time.
+    # Shared by clip jobs, previews, captions, housekeeping and folder moves: one heavy thing at a
+    # time, so two things never compete for the graphics card either.
     slot: HeavySlot
+    storage: FolderService
+    graphics: GraphicsService
 
 
 def build_runtime(settings: Settings) -> Runtime:
@@ -48,38 +56,56 @@ def build_runtime(settings: Settings) -> Runtime:
 
     The clip steps are listed here in order.
     """
-    folders = JobFolders(settings.temp_dir, settings.cache_dir, settings.output_dir)
+    # The starting point; the folder service puts the chosen folders in at startup.
+    folders = JobFolders(settings.data_dir, settings.output_dir)
+    chosen = SqliteStorageSettings(settings.db_path)
+    graphics = GraphicsService(NvidiaProbe(), chosen)
+    jobs = SqliteJobRepository(settings.db_path)
+    disk = ShutilDiskSpace()
     broker = EventBroker()
     downloader = YtDlpProcessDownloader()
     probe = FfprobeMediaProbe()
-    renderer = FfmpegClipRenderer(settings.temp_dir)
+    renderer = FfmpegClipRenderer(lambda: folders.temp, use_gpu=graphics.export_on_gpu)
     pipeline = ClipPipeline(
         [
             AcquireMedia(downloader, probe),
-            FindSpeaker(MediaPipeSubjectFinder(settings.models_dir)),
+            FindSpeaker(MediaPipeSubjectFinder(lambda: folders.models)),
             RenderClip(renderer),
         ]
     )
-    runner = JobRunner(SqliteJobRepository(settings.db_path), downloader, pipeline, folders, broker)
+    runner = JobRunner(jobs, downloader, pipeline, folders, broker)
     # Clip jobs, previews and captions share one slot: only one heavy job runs at a time.
     slot = HeavySlot()
+    previews = StylePreviewService(downloader, probe, renderer, folders, slot)
+    captions = CaptionService(
+        SqliteCaptionRepository(settings.db_path),
+        downloader,
+        probe,
+        FfmpegAudioExtractor(),
+        WhisperModelStore(lambda: folders.models),
+        ProcessTranscriber(graphics.speech_compute_type),
+        folders,
+        slot,
+    )
+    defaults = FolderDefaults(
+        settings.data_dir,
+        settings.output_dir,
+        settings.preferred_work,
+        settings.preferred_clips,
+    )
+    storage = FolderService(
+        chosen, folders, defaults, LocalFolderSystem(), disk, jobs, captions, previews, slot
+    )
     return Runtime(
         folders,
         JobWorker(runner, slot),
         broker,
-        ShutilDiskSpace(),
-        FfmpegThumbnailMaker(settings.thumbnails_dir),
+        disk,
+        FfmpegThumbnailMaker(lambda: folders.thumbnails),
         SystemFolderOpener(),
-        StylePreviewService(downloader, probe, renderer, folders, slot),
-        CaptionService(
-            SqliteCaptionRepository(settings.db_path),
-            downloader,
-            probe,
-            FfmpegAudioExtractor(),
-            WhisperModelStore(settings.models_dir),
-            ProcessTranscriber(),
-            folders,
-            slot,
-        ),
+        previews,
+        captions,
         slot,
+        storage,
+        graphics,
     )

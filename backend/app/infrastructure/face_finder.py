@@ -6,6 +6,7 @@ import logging
 import math
 import tempfile
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -70,8 +71,8 @@ def ensure_model(models_dir: Path) -> Path | None:
 class MediaPipeSubjectFinder:
     """Samples a clip every ~400 ms and reports the speaker's horizontal position."""
 
-    def __init__(self, models_dir: Path) -> None:
-        """Remember where the model is kept; the detector is created on first use."""
+    def __init__(self, models_dir: Callable[[], Path]) -> None:
+        """Remember where the model is kept (it can move); the detector is made on first use."""
         self._models_dir = models_dir
         self._detector: Any = None
 
@@ -97,13 +98,14 @@ class MediaPipeSubjectFinder:
     def _get_detector(self) -> Any:
         """Create the MediaPipe face detector once (importing MediaPipe is slow)."""
         if self._detector is None:
-            model = ensure_model(self._models_dir)
+            model = ensure_model(self._models_dir())
             if model is None:
                 return None
             from mediapipe.tasks.python import BaseOptions, vision
 
             options = vision.FaceDetectorOptions(
-                base_options=BaseOptions(model_asset_path=str(model)),
+                # Read into memory, so the file is not held open when the work folder moves.
+                base_options=BaseOptions(model_asset_buffer=model.read_bytes()),
                 min_detection_confidence=_MIN_CONFIDENCE,
             )
             self._detector = vision.FaceDetector.create_from_options(options)

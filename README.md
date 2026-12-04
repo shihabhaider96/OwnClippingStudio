@@ -24,7 +24,8 @@ Then open a **new** PowerShell window (so `PATH` is refreshed) and check:
 ```
 
 It prints the exact install command for anything that is missing. yt-dlp and all other libraries are
-installed by the start script into `backend\.venv` and `frontend\node_modules`.
+installed by the start script into `backend\.venv` and `frontend\node_modules`. This includes the
+CUDA libraries for an NVIDIA card (about 1.3 GB); nothing is installed system-wide.
 
 ## Start
 
@@ -53,7 +54,30 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1
 4. **Results.** Progress for every clip, then play, download, delete, retry and "Open folder". Earlier
    jobs are listed under "Your jobs".
 
-Finished clips are saved in `Videos\OwnClipping`.
+Finished clips are saved in the clips folder (see "Folders").
+
+### Folders
+
+| Folder | Default | Without drive F | Holds |
+|---|---|---|---|
+| Clips folder | `F:\OwnClipping\Clips` | `Videos\OwnClipping` | finished clips |
+| Work folder | `F:\OwnClipping\Data` | `data\` in this project | speech models, kept downloads, temporary files, thumbnails |
+
+Both can be changed in **Settings**. The database (`jobs.db`) stays in `data\`. Changing the work
+folder moves the models and kept downloads along, with a progress bar, and is refused while something
+is being made. The first start with drive F moves what is already in `data\` the same way. Clips made
+earlier stay where they are and still play. A work folder that holds other files is never used as it
+is: the app makes an `OwnClipping Data` folder inside it.
+
+### Graphics card
+
+With an NVIDIA card the app can use it for **captions** (speech to text, about 2 to 3 times faster on a
+Quadro P1000) and for **export** (NVENC). Each falls back to the processor by itself, so a clip never
+fails because of the card. **Settings** shows the card, its free memory, what uses it and why not, and
+has a "Use graphics card" switch. Close games and heavy apps for best speed.
+
+Export on the card needs an FFmpeg whose NVENC your driver supports. FFmpeg 9.1 needs NVIDIA driver
+610 or newer; with an older driver (such as 582.67 on a Pascal card) clips are encoded on the processor.
 
 ### Downloads
 
@@ -76,18 +100,19 @@ You can close the app during a job: it continues the next time you start it.
 ### Settings (top bar)
 
 - **Video reader (yt-dlp):** shows the version and updates it. Also shows whether Deno was found.
+- **Folders** and **Graphics card:** see above.
 - **Temporary files:** shows how much space they use and frees it. Kept downloads are only deleted when
   you tick that box. Finished clips are never touched. Leftovers are also cleaned at every start.
 
 ## Limits
 
-- One heavy job at a time (making clips, writing captions or rendering a preview). The others wait.
+- One heavy job at a time (making clips, writing captions, rendering a preview or moving the work
+  folder). The others wait, so two things never share the graphics card's memory.
 - At most 100 clips per job. A video must be at least 1 second long.
 - A live stream can be clipped after it has ended.
 - No sign-in: private, members-only and age-restricted videos cannot be read, and the app never asks
   for cookies or passwords.
-- Made for a PC without a strong graphics card: everything runs on the processor, at low priority so
-  the PC stays usable. Long clips, 4K sources, "Follow the person" and captions take time.
+- Made for a modest PC: heavy work runs at low priority so the PC stays usable. Long clips, 4K sources, "Follow the person" and captions take time.
 
 ## Troubleshooting
 
@@ -122,8 +147,8 @@ PowerShell window before starting it again.
   press "Write captions" again afterwards.
 - A broken or interrupted download is thrown away and started again; it is checked against a known size
   and SHA-256 before it is used.
-- To force a fresh download, close the app and delete the folder `data\models\faster-whisper-base` (or
-  `faster-whisper-small`).
+- To force a fresh download, close the app and delete the folder `models\faster-whisper-base` (or
+  `faster-whisper-small`) in the work folder.
 - The small face model for "Follow the person" also needs internet once. Without it those clips are
   center cropped.
 
@@ -154,6 +179,8 @@ $env:OWNCLIPPING_PORT = '8010'
 
 ## Limitations
 
+- Export on the graphics card does not work on this PC yet: FFmpeg 9.1 is too new for driver 582.67.
+- Previews and "Follow the person" face finding always run on the processor.
 - Urdu is drawn in a Naskh style, not Nastaliq.
 - In intro and outro titles, a line that starts with an English word is laid out left to right, even if
   the rest is Urdu; start it with an Urdu word.
@@ -201,8 +228,9 @@ Backend (`backend\`):
 .venv\Scripts\pytest
 ```
 
-Environment variables: `OWNCLIPPING_PORT` (backend port), `OWNCLIPPING_DATA_DIR` (database, models,
-temporary files; default `data\`), `OWNCLIPPING_OUTPUT_DIR` (finished clips; default `Videos\OwnClipping`).
+Environment variables: `OWNCLIPPING_PORT` (backend port), `OWNCLIPPING_DATA_DIR` (database and work
+folder; also switches the drive F defaults off, for test runs), `OWNCLIPPING_OUTPUT_DIR` (clips folder
+while none was chosen in Settings).
 
 ```
 frontend/   Vue 3 + TypeScript + Vite (design system, features, API client)

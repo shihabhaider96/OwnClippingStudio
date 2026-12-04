@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -27,12 +28,25 @@ _GRAPH_FILE = "graph.filter"
 
 
 class FfmpegClipRenderer:
-    """Renders a clip with libx264 (CRF 20, veryfast) and AAC audio, below normal priority."""
+    """Renders a clip with AAC audio, below normal priority.
 
-    def __init__(self, scratch_dir: Path, metrics: FontMetrics | None = None) -> None:
-        """Remember where filter and text files may be written (the temp folder)."""
+    Video is encoded on the graphics card (NVENC) when asked, otherwise with libx264 (CRF 20,
+    veryfast). A clip the card fails on is made again on the processor.
+    """
+
+    def __init__(
+        self,
+        scratch_dir: Callable[[], Path],
+        metrics: FontMetrics | None = None,
+        use_gpu: Callable[[], bool] = lambda: False,
+    ) -> None:
+        """Remember where scratch files go and whom to ask whether the card should be used.
+
+        The temp folder is asked for each time, because the work folder can move.
+        """
         self._scratch_dir = scratch_dir
         self._metrics = metrics or BundledFontMetrics()
+        self._use_gpu = use_gpu
 
     def render(
         self, request: RenderRequest, on_progress: ProgressCallback, cancel: CancelToken
@@ -49,27 +63,49 @@ class FfmpegClipRenderer:
             input_path=request.input_path.resolve(),
             output_path=request.output_path.resolve(),
         )
-        work = self._scratch_dir / f"{request.output_path.name}.work"
+        work = self._scratch_dir() / f"{request.output_path.name}.work"
         work.mkdir(parents=True, exist_ok=True)
         try:
-            if request.style.is_none:
-                command, length = self._plain(request, work), request.length
-            else:
-                command, length = self._styled(request, work)
-            self._run(request, command, length, work, on_progress, cancel)
+            # Previews are small drafts that libx264 makes quickly; only exports use the card.
+            if not request.draft and self._use_gpu():
+                try:
+                    self._encode(request, work, on_progress, cancel, on_gpu=True)
+                    return
+                except StepFailedError as error:
+                    if error.code != "ffmpeg_failed":
+                        raise
+                    logger.warning("The graphics card failed on a clip; using the processor")
+                    request.output_path.unlink(missing_ok=True)
+            self._encode(request, work, on_progress, cancel, on_gpu=False)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
+    def _encode(
+        self,
+        request: RenderRequest,
+        work: Path,
+        on_progress: ProgressCallback,
+        cancel: CancelToken,
+        *,
+        on_gpu: bool,
+    ) -> None:
+        """Build the command for one encoder and run it."""
+        if request.style.is_none:
+            command, length = self._plain(request, work, on_gpu), request.length
+        else:
+            command, length = self._styled(request, work, on_gpu)
+        self._run(request, command, length, work, on_progress, cancel)
+
     @staticmethod
-    def _plain(request: RenderRequest, work: Path) -> list[str]:
+    def _plain(request: RenderRequest, work: Path, on_gpu: bool) -> list[str]:
         """The command of a clip without a style."""
         video_filter = build_video_filter(request)
         if len(video_filter) <= FILTER_FILE_THRESHOLD:
-            return build_render_command(request, video_filter, filter_is_file=False)
+            return build_render_command(request, video_filter, filter_is_file=False, on_gpu=on_gpu)
         (work / _GRAPH_FILE).write_text(video_filter, encoding="utf-8")
-        return build_render_command(request, _GRAPH_FILE, filter_is_file=True)
+        return build_render_command(request, _GRAPH_FILE, filter_is_file=True, on_gpu=on_gpu)
 
-    def _styled(self, request: RenderRequest, work: Path) -> tuple[list[str], float]:
+    def _styled(self, request: RenderRequest, work: Path, on_gpu: bool) -> tuple[list[str], float]:
         """Write the words and fonts into `work`; return the command and the output length."""
         styled = build_styled_graph(request, self._metrics)
         for name, text in styled.text_files.items():
@@ -90,6 +126,7 @@ class FfmpegClipRenderer:
             _GRAPH_FILE if in_file else styled.graph,
             graph_is_file=in_file,
             audio_label=styled.audio_label,
+            on_gpu=on_gpu,
         )
         return command, styled.total_seconds
 

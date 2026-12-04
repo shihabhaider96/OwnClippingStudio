@@ -76,12 +76,21 @@ read the matching Android files first.
 | Download | yt-dlp (Python package, kept up to date) |
 | Video processing | FFmpeg (filters for crop, blur, overlays; libass for captions) |
 | Face tracking | MediaPipe Face Detection (or OpenCV DNN), CPU |
-| Speech to text | faster-whisper (MIT), model `base` int8 on CPU, downloaded once on first use |
+| Speech to text | faster-whisper (MIT), `base` or `small`, on the graphics card or int8 on CPU, downloaded once |
 | Backend tests | pytest |
 | Lint/format | ESLint + Prettier (frontend), Ruff + mypy (backend) |
 | IDE | VS Code (Android Studio does not support Vue well) |
 
-The PC is a 4-core Windows laptop without a strong GPU. Everything must run well on CPU.
+The PC: Intel i5-4570 (4 cores, 4 threads, AVX2), 16 GB RAM, NVIDIA Quadro P1000 4 GB (Pascal, compute
+capability 6.1, about 3.4 GB free while Windows runs), driver 582.67 (CUDA 13.0). Windows 10.
+Everything must still work on the processor alone.
+
+| Area | Rule |
+|---|---|
+| Folders | Clips `F:\OwnClipping\Clips`, work folder (models, cache, temp, thumbnails) `F:\OwnClipping\Data`; both changeable in Settings; without drive F `Videos\OwnClipping` and `data/`. `jobs.db` stays in `data/`. |
+| GPU | Every use has an automatic CPU fallback. One GPU-heavy thing at a time through the shared `HeavySlot` (also for any later AI model). CTranslate2 uses `int8_float32` or `int8`, never `float16`. CUDA libraries are pip packages in the venv, never installed system-wide. |
+| NVENC | FFmpeg 9.1 needs driver 610+; R580 appears to be the last branch for this card, so export currently uses libx264. |
+
 Use the latest stable versions, pinned (`package.json` lock file, `requirements.txt` / `uv.lock`).
 
 ---
@@ -206,6 +215,7 @@ Automated tests use fakes and temporary folders only.
 | 7 | Style: intro/outro templates with preview | ✅ |
 | 8 | Captions: faster-whisper, editor, caption styles, .srt | ✅ |
 | 9 | Polish + testing: edge cases, long videos, live streams, README | ✅ |
+| 10 | Storage on drive F, graphics card speed-up (NVENC export blocked by the driver) | 🟡 |
 
 Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
@@ -213,10 +223,10 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** None (the roadmap is complete)
-**Last completed task:** Task 9: polish and testing (2026-12-04).
-**Overall state:** The app is complete. Frontend and backend lint, type-check, tests, build and `story:build` pass.
-Open limitations are listed in README.md.
+**Current task:** Task 10: waiting for the developer's decision on NVENC export (see the report).
+**Last completed work:** Task 10 folders and captions on the graphics card (2026-12-04).
+**Overall state:** The app is complete and runs. Frontend and backend lint, type-check, tests, build and
+`story:build` pass. Export still uses the processor. Open limitations are listed in README.md.
 
 ### What works now
 - `scripts/check-tools.ps1` (Python 3.12, Node, FFmpeg, ffprobe on PATH; yt-dlp is checked as a package in `backend/.venv`; winget hints) and
@@ -300,9 +310,24 @@ Open limitations are listed in README.md.
   `JobHistoryList`, `useModalDialog` / `ModalDialog`, `useOnTabVisible`, `focusMainContent`, skip link and hidden h1.
 - Children cannot outlive the app (`infrastructure/process_group.py`, Windows job object). FFmpeg inside yt-dlp has
   `-rw_timeout`. `OWNCLIPPING_PORT` moves backend and Vite proxy; `start.ps1` refuses a taken port.
-- Data lives in `data/` (db, temp, output, models), git-ignored.
+- The database lives in `data/` (git-ignored); the work folder is `data/` only without drive F.
+- Task 10, folders: `domain/storage.py`, `application/folders.py` (`FolderService`: startup choice, change, move with
+  rollback), `infrastructure/{folder_system,folder_picker,storage_settings}.py`, routes in `api/storage.py`
+  (`GET /api/folders`, `.../events` SSE, `POST .../pick`, `PUT .../clips`, `POST .../work`). `JobFolders(work, output,
+  earlier_outputs)` is mutable; components get `lambda: folders.x`, never a copied path. A work folder is only used
+  when empty or marked (`.ownclipping-work`). Clips are served from any folder used before.
+- Task 10, graphics card: `GET/PUT /api/graphics`, `application/graphics.py`, `infrastructure/{gpu_probe,
+  cuda_libraries,cuda_check}.py`. `FfmpegClipRenderer(scratch, use_gpu=...)` tries `h264_nvenc` (`NVENC_ARGUMENTS`,
+  quality untested) and falls back to libx264; `ProcessTranscriber(gpu_compute)` runs whisper on CUDA with a CPU
+  fallback. Frontend: `core/api/storageClient.ts`, `features/settings/{storageStore,FoldersSection,GraphicsSection}`.
 
 ### Important notes for the next task
+- `OWNCLIPPING_DATA_DIR` switches the drive F defaults off; keep it set for every test run, so nothing touches
+  `F:\OwnClipping`. `tests/conftest.py` replaces the graphics probe, so unit tests never touch the card.
+- NVENC is waiting for the developer's decision (an older FFmpeg, for example from the `imageio-ffmpeg` package, which
+  Claude Code's permission check did not allow without them). Do not add it without their permission. Afterwards
+  compare `-cq 22` with CRF 20 on a real clip and measure.
+- The developer's Vite holds a per-project lock; for browser tests serve `frontend/dist` from the test backend.
 - Child programs that can run during a job must use `process.creation_flags()` (own hidden console), or Ctrl+C on
   the app window kills them and the job ends "failed" instead of resuming.
 - Fakes hid two real bugs in Task 8: always do a real run of new external tools on the test backend.

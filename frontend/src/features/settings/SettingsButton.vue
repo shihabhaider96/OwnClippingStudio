@@ -4,13 +4,17 @@ import { useI18n } from 'vue-i18n'
 import IconButton from '@/core/design-system/components/IconButton.vue'
 import ModalDialog from '@/core/design-system/components/ModalDialog.vue'
 import { useHealthStore } from '@/features/health/healthStore'
+import FoldersSection from './components/FoldersSection.vue'
+import GraphicsSection from './components/GraphicsSection.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import { useSettingsStore } from './settingsStore'
+import { useStorageStore } from './storageStore'
 
 /** The gear in the top bar and the Settings panel it opens. */
 const { t } = useI18n()
 const health = useHealthStore()
 const store = useSettingsStore()
+const storage = useStorageStore()
 
 const open = ref(false)
 
@@ -18,6 +22,13 @@ const open = ref(false)
 function show(): void {
   open.value = true
   void store.open()
+  void storage.open()
+}
+
+/** Closes the panel; a running folder move carries on without it. */
+function hide(): void {
+  open.value = false
+  storage.close()
 }
 </script>
 
@@ -40,8 +51,19 @@ function show(): void {
     :open="open"
     :title="t('settings.title')"
     :close-label="t('settings.close')"
-    @close="open = false"
+    @close="hide"
   >
+    <FoldersSection
+      :folders="storage.folders"
+      :changing="storage.changing"
+      :error="storage.foldersError"
+      @choose="storage.choose($event)"
+    />
+    <GraphicsSection
+      :graphics="storage.graphics"
+      :error="storage.graphicsError"
+      @use-gpu="storage.setUseGpu($event)"
+    />
     <SettingsPanel
       :yt-dlp="health.health?.tools['yt-dlp'] ?? null"
       :deno="health.health?.tools.deno ?? null"

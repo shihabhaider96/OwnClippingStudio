@@ -80,7 +80,7 @@ def render(video: Path, out: Path, mode: OutputMode, path: CropPath | None = Non
         crop_path=path,
         position_offset=-0.5,
     )
-    FfmpegClipRenderer(out.parent).render(
+    FfmpegClipRenderer(lambda: out.parent).render(
         request, lambda value: progress.append(value or 0.0), CancelToken()
     )
     return progress
@@ -169,6 +169,6 @@ def test_a_failing_ffmpeg_reports_its_message(video: Path, tmp_path: Path) -> No
         0.0,
     )
     with pytest.raises(StepFailedError) as caught:
-        FfmpegClipRenderer(tmp_path).render(request, lambda _: None, CancelToken())
+        FfmpegClipRenderer(lambda: tmp_path).render(request, lambda _: None, CancelToken())
     assert caught.value.code == "ffmpeg_failed"
     assert "missing.mp4" in caught.value.detail

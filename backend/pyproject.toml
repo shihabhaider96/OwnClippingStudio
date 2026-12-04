@@ -32,5 +32,5 @@ filterwarnings = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["yt_dlp", "yt_dlp.*", "mediapipe", "mediapipe.*", "uharfbuzz", "faster_whisper"]
+module = ["yt_dlp", "yt_dlp.*", "mediapipe", "mediapipe.*", "uharfbuzz", "faster_whisper", "ctranslate2"]
 ignore_missing_imports = true

@@ -685,6 +685,61 @@
       "update_failed": "The update failed. Check your connection and try again.",
       "unknown": "Something went wrong. Try again.",
       "backend_unreachable": "The app's backend is not running. Start the app with scripts/start.ps1."
+    },
+    "folders": {
+      "title": "Folders",
+      "description": "Where clips go and where the app keeps its working files.",
+      "clips": {
+        "title": "Clips folder",
+        "hint": "New clips are saved here. Earlier clips stay where they are and still play.",
+        "choose": "Choose folder for clips"
+      },
+      "work": {
+        "title": "Work folder",
+        "hint": "Speech models, kept downloads, temporary files and thumbnails. They move along.",
+        "choose": "Choose folder for working files"
+      },
+      "choose": "Choose folder",
+      "free": "{size} free",
+      "dialog": "The folder window opens on this PC. It may be behind the browser.",
+      "moving": "Moving models and downloads",
+      "percent": "{percent}%",
+      "moved": "The work folder was moved.",
+      "notes": {
+        "drive_missing": "The drive was not found, so this folder is used instead of {wanted}.",
+        "folder_unavailable": "{wanted} cannot be used, so this folder is used instead."
+      },
+      "errors": {
+        "busy": "Something is being made or moved. Try again when it is finished.",
+        "bad_folder": "That is not a full folder path. Choose a folder in the window.",
+        "folder_not_writable": "Files cannot be written there. Choose another folder.",
+        "folders_overlap": "That folder lies among the app's working files. Choose another one.",
+        "not_enough_space_to_move": "That drive has no room for the models and downloads. Free some space or choose another drive.",
+        "move_failed": "Moving failed, so the old folder is still used. Check the drive and try again.",
+        "unknown": "Something went wrong. Try again.",
+        "backend_unreachable": "The app's backend is not running. Start the app with scripts/start.ps1."
+      }
+    },
+    "graphics": {
+      "title": "Graphics card",
+      "description": "Faster work on an NVIDIA card. The processor is used whenever the card cannot be.",
+      "use": "Use graphics card",
+      "hint": "Close games and heavy apps for best speed.",
+      "card": "{name}: {free} of {total} memory free",
+      "noCard": "No NVIDIA graphics card was found.",
+      "parts": {
+        "export": "Export",
+        "captions": "Captions"
+      },
+      "onGpu": "Uses the graphics card",
+      "switchedOff": "Switched off: uses the processor",
+      "reasons": {
+        "no_gpu": "Uses the processor: no usable graphics card",
+        "driver_too_old": "Uses the processor: the installed FFmpeg needs a newer graphics driver",
+        "encoder_missing": "Uses the processor: this FFmpeg cannot encode on the card",
+        "libraries_missing": "Uses the processor: the CUDA libraries are missing. Start the app again with scripts/start.ps1.",
+        "check_failed": "Uses the processor: the card could not be checked"
+      }
     }
   }
 }

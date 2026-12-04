@@ -1,9 +1,9 @@
 """Speech to text in its own process: `python -m app.infrastructure.whisper_worker`.
 
 A separate process runs below normal priority like FFmpeg, can be cancelled at any moment, and
-gives the memory of the model back when it ends. It loads the model once, then reads one request
-per line from its input (`{"audio": "<path>"}`) and prints progress, words and a "done" line that
-`whisper_transcriber.py` reads. It ends when its input is closed.
+gives the memory of the model (also on the graphics card) back when it ends. It loads the model
+once, then reads one request per line from its input (`{"audio": "<path>"}`) and prints progress,
+words and a "done" line that `whisper_transcriber.py` reads. It ends when its input is closed.
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
+
+from app.infrastructure.cuda_libraries import add_to_search_path
 
 if TYPE_CHECKING:
     from faster_whisper import WhisperModel
@@ -69,14 +71,18 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--model", required=True)
     parser.add_argument("--language", default=None)
     parser.add_argument("--threads", type=int, required=True)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--compute-type", default="int8")
     options = parser.parse_args(arguments)
+    if options.device == "cuda":
+        add_to_search_path()
     # Imported here because it is slow and only this process needs it.
     from faster_whisper import WhisperModel
 
     model = WhisperModel(
         options.model,
-        device="cpu",
-        compute_type="int8",
+        device=options.device,
+        compute_type=options.compute_type,
         cpu_threads=options.threads,
         local_files_only=True,
     )

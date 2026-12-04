@@ -73,7 +73,9 @@ def render(
         draft=True,
         captions=captions,
     )
-    FfmpegClipRenderer(out.parent / "scratch").render(request, lambda _: None, CancelToken())
+    FfmpegClipRenderer(lambda: out.parent / "scratch").render(
+        request, lambda _: None, CancelToken()
+    )
     return out
 
 

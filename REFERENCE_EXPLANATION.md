@@ -2,6 +2,144 @@
 
 Task reports, newest first.
 
+## Task 10: storage on drive F and graphics card speed-up  (2026-12-04)
+
+### Summary
+The app now keeps clips and working files in folders you choose (default `F:\OwnClipping\Clips` and
+`F:\OwnClipping\Data`), and speech to text runs on the Quadro P1000, 2 to 3 times faster.
+**Export on the graphics card does not work on this PC yet, and its speed and quality were not measured.**
+The installed FFmpeg 9.1 requires NVIDIA driver 610 or newer for NVENC; this PC has 582.67, and R580 appears to
+be the last driver branch for Pascal cards. The NVENC path and its CPU fallback are built, so every clip is
+encoded with libx264 as before. See "Open decision" below.
+Checks: backend ruff, ruff format, mypy and pytest (1050) pass; frontend lint, type-check, test (449), build and
+`story:build` (61 stories, 227 variants) pass.
+
+### Real timings (test backend, this PC)
+**Speech to text**, 120 s of synthetic English speech:
+
+| | Graphics card (int8_float32) | Processor (int8) | Faster |
+|---|---|---|---|
+| Fast (base), model only | 6.7 s | 13.0 s | 1.9x |
+| Better (small), model only | 12.8 s | 36.4 s | 2.8x |
+| Fast, 4 x 30 s clips through the app | 11.1 s | 21.5 s | 1.9x |
+| Better, 4 x 30 s clips through the app | 19.3 s | 60.5 s | 3.1x |
+
+Card memory used while writing captions: about 0.3 GB (Fast) and 0.5 GB (Better) of about 3.5 GB free.
+`int8` and `int8_float32` were equally fast; `int8_float32` is used.
+
+**Export**, 30 s of film footage (Sintel, 1920x818) to 1080x1920:
+
+| | libx264 CRF 20 veryfast | NVENC |
+|---|---|---|
+| Fit with blur | 16.6 to 16.8 s, 8.5 MB | not possible (driver) |
+| Center crop | 16.7 to 16.9 s, 13.2 MB | not possible (driver) |
+
+With the card path forced on, the real NVENC failure was caught and the same clip was made with libx264; the
+failed try added 0.2 to 0.6 s. In the app the startup check sees the failure, so no try is made at all.
+One 30 s clip with "Better" captions through the app: captions 5.5 s (card), export 17.1 s (processor).
+
+### Open decision (export on the card)
+- An FFmpeg built for NVENC API 13.0 or older would work with driver 582.67. One way that stays inside the
+  project is the `imageio-ffmpeg` pip package, which carries its own older FFmpeg. Installing and running it was
+  stopped by Claude Code's permission check, so it was not done and is not in the code. It would need your
+  permission, and then: a check that it can draw the styles and captions, the NVENC quality settings compared
+  with CRF 20 on a real clip, and the timings.
+- Or install an older FFmpeg yourself and put it first on PATH; the app then finds NVENC by itself.
+- Or leave export on the processor.
+
+### What was implemented
+**1. Folders**
+- Settings has "Clips folder" and "Work folder" with free space and a native folder dialog.
+- Defaults are on drive F. Without drive F, or when a chosen folder cannot be used, the earlier places
+  (`Videos\OwnClipping`, `data\`) are used and the panel says so; the saved choice is kept.
+- The work folder holds models, kept downloads, temporary files and thumbnails. `jobs.db` stays in `data\`.
+- Moving it takes models, kept downloads and thumbnails along (renamed on one drive, copied between drives),
+  with progress over SSE. Nothing is deleted until everything arrived; a failure or closing the app undoes it.
+  Refused while a job or captions run.
+- The first start with drive F moves what is already in `data\` in the same way.
+- Clips in earlier clips folders still play, download, delete and "Open folder" where they are.
+
+**2. Graphics card**
+- A background check at startup: `nvidia-smi`, a tiny real NVENC encode, and loading the CUDA libraries in a
+  separate process.
+- Export: `h264_nvenc -preset p5 -tune hq -rc vbr -cq 22 -b:v 0 -spatial-aq 1`, audio unchanged; a clip NVENC
+  fails on is made again with libx264. Previews stay on libx264. **The `-cq 22` value is untested.**
+- Captions: faster-whisper on CUDA; if the card fails during a job, that sound and the rest use the processor.
+- CUDA libraries are pinned pip packages in the venv (`nvidia-cublas-cu12`, `nvidia-cudnn-cu12`,
+  `nvidia-cuda-nvrtc-cu12`, about 1.3 GB).
+- One GPU job at a time through the existing heavy slot (clip jobs, previews, captions, folder moves).
+- Settings has "Use graphics card" (default on), the card, its free memory, what Export and Captions use and
+  why, and the hint to close games and heavy apps.
+
+### Real test results
+Test backend on port 8765 with temporary data and output folders; your app on 8000/5173 was not touched.
+A new test folder on drive F stood in for `F:\OwnClipping` and was removed afterwards.
+
+| Case | Result |
+|---|---|
+| First start adopts folders on F: with 634 MB of models in the data folder | moved in 2.6 s, same files |
+| Captions on the card and with the switch off | both work, same line count |
+| New clips folder, then the older clip | still streams; delete removes it |
+| Clips folder inside the work folder's temp | refused (`folders_overlap`) |
+| Work folder moved from F: back to C: | 0.9 s, models complete, captions need no download |
+| Restart | folders and switch remembered |
+| Card setting the P1000 cannot run (float16) | caught, same audio transcribed on the processor |
+| Settings panel in a browser, light and dark | correct; switch works by keyboard; no console errors |
+
+Not tested: clicking "Choose folder" (the native dialog would have opened on your desktop), a real drive F that
+is missing, and Urdu or Hindi speech on the card.
+
+### Files created
+Backend: `app/domain/{storage,graphics}.py`, `app/application/{folders,graphics,storage_ports}.py`,
+`app/infrastructure/{folder_system,folder_picker,storage_settings,gpu_probe,cuda_libraries,cuda_check}.py`,
+`app/api/storage.py`, `tests/{conftest,test_folders,test_graphics,test_storage_api,test_storage_rules}.py`.
+Frontend: `src/core/api/storageClient.ts`, `src/features/settings/{storageStore.ts,storageStore.test.ts,
+storageFixtures.ts}`, `components/{FoldersSection,GraphicsSection}.vue` with stories, `storageSections.test.ts`.
+
+### Files changed
+Backend: `config.py`, `runtime.py`, `main.py`, `api/{schemas,maintenance}.py`,
+`application/{job_ports,job_runner,maintenance,result_use_cases}.py`,
+`infrastructure/{ffmpeg_commands,ffmpeg_render,ffmpeg_thumbnail,face_finder,whisper_model,whisper_transcriber,
+whisper_worker}.py`, `requirements.txt`, `pyproject.toml`, `tests/{job_fakes,test_thumbnail,test_whisper,
+test_ffmpeg_render_real,test_ffmpeg_style_real}.py`.
+Frontend: `features/settings/SettingsButton.vue`, `locales/en.json`. Also `README.md`, `CLAUDE.md`.
+
+### Design decisions
+- `JobFolders` is one object whose paths are read at the moment of use, so folders change without a restart.
+- The app only uses a work folder that is empty or carries its marker file, because it deletes temporary files
+  there. A folder with other content gets an `OwnClipping Data` subfolder. Half clips are now only removed when
+  they are named like the app's own (`*_clip*.mp4.part`).
+- `OWNCLIPPING_DATA_DIR` switches the drive F defaults off, so test runs never reach the real folders.
+- Clips are served and deleted only in folders the app has used as clips folders.
+- float16 is never chosen: it is slow on Pascal.
+
+### How to test (step by step on the PC)
+1. Close the running app, then run `.\scripts\start.ps1`.
+2. Open Settings. Both folders should show `F:\OwnClipping\...` with their free space.
+3. Under "Graphics card": the Quadro P1000, "Captions: Uses the graphics card", "Export: Uses the processor".
+4. Write captions for a video. Switch "Use graphics card" off and write them again; it takes clearly longer.
+5. Make a clip: it appears in `F:\OwnClipping\Clips`. An older job's clips still play.
+6. "Choose folder for working files", pick another folder and watch the progress bar; then move it back.
+
+### Known issues / limitations
+- No export on the graphics card with FFmpeg 9.1 and driver 582.67 (see "Open decision").
+- The NVENC quality settings have not been compared with CRF 20.
+- Face finding for "Follow the person" runs on the processor.
+- While a chosen work folder is unavailable, a speech model may be downloaded again into `data\`.
+- A job started while the work folder moves waits for the move to finish.
+- The CUDA libraries are installed even on a PC without an NVIDIA card.
+
+### Suggested commit message
+```
+feat: folders on drive F and speech to text on the graphics card
+
+Clips and work folders are chosen in Settings and models move along. Captions run on CUDA with a
+processor fallback. NVENC export is built with a libx264 fallback; it needs an FFmpeg that
+supports the installed NVIDIA driver.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+```
+
 ## Task 9: polish and testing  (2026-12-04)
 
 ### Summary

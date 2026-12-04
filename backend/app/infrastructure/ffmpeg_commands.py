@@ -22,6 +22,12 @@ PRESET = "veryfast"
 DRAFT_CRF = 28
 DRAFT_PRESET = "ultrafast"
 AUDIO_BITRATE = "160k"
+# Encoding on an NVIDIA card (NVENC). `-cq` is its counterpart of CRF; `-b:v 0` leaves the size to
+# that quality. Spatial AQ moves bits to flat areas, where hardware encoders otherwise band.
+NVENC_ARGUMENTS = (
+    *("-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-profile:v", "high"),
+    *("-rc", "vbr", "-cq", "22", "-b:v", "0", "-spatial-aq", "1"),
+)
 # The blurred background is made small and enlarged again: a blur hides the lost detail anyway,
 # and this is about 15 times cheaper than blurring a full 1080x1920 picture.
 _BLUR_DOWNSCALE = 4
@@ -123,7 +129,7 @@ def build_video_filter(request: RenderRequest) -> str:
 
 
 def build_render_command(
-    request: RenderRequest, filter_arg: str, *, filter_is_file: bool
+    request: RenderRequest, filter_arg: str, *, filter_is_file: bool, on_gpu: bool = False
 ) -> list[str]:
     """The FFmpeg command of a clip without a style.
 
@@ -137,12 +143,17 @@ def build_render_command(
         *["-t", f"{request.length:.3f}"],
         *["-/vf" if filter_is_file else "-vf", filter_arg],
         *["-map", "0:v:0", "-map", "0:a:0?"],
-        *encode_arguments(request),
+        *encode_arguments(request, on_gpu),
     ]
 
 
 def build_styled_command(
-    request: RenderRequest, graph_arg: str, *, graph_is_file: bool, audio_label: str | None
+    request: RenderRequest,
+    graph_arg: str,
+    *,
+    graph_is_file: bool,
+    audio_label: str | None,
+    on_gpu: bool = False,
 ) -> list[str]:
     """The FFmpeg command of a styled clip, whose filter graph ends in `[outv]`.
 
@@ -156,15 +167,22 @@ def build_styled_command(
         *["-i", str(request.input_path)],
         *["-/filter_complex" if graph_is_file else "-filter_complex", graph_arg],
         *["-map", "[outv]", "-map", audio_label or "0:a:0?"],
-        *encode_arguments(request),
+        *encode_arguments(request, on_gpu),
     ]
 
 
-def encode_arguments(request: RenderRequest) -> list[str]:
-    """Video and audio encoding, progress reporting and the output file."""
+def video_arguments(request: RenderRequest, on_gpu: bool) -> list[str]:
+    """The video encoder: the graphics card when asked, libx264 on the processor otherwise."""
+    if on_gpu:
+        return [*NVENC_ARGUMENTS, "-pix_fmt", "yuv420p"]
     preset, crf = (DRAFT_PRESET, DRAFT_CRF) if request.draft else (PRESET, CRF)
+    return ["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"]
+
+
+def encode_arguments(request: RenderRequest, on_gpu: bool = False) -> list[str]:
+    """Video and audio encoding, progress reporting and the output file."""
     return [
-        *["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"],
+        *video_arguments(request, on_gpu),
         *["-c:a", "aac", "-b:a", AUDIO_BITRATE],
         *["-movflags", "+faststart", "-threads", str(media_threads())],
         *["-f", "mp4", "-progress", "pipe:1", "-nostats", str(request.output_path)],

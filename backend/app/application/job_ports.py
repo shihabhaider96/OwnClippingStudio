@@ -14,6 +14,7 @@ from app.domain.clip_style import ClipStyle
 from app.domain.crop_path import CropPath, SubjectSample
 from app.domain.job import ClipJob, Job, JobStatus, JobStep, ProgressEvent
 from app.domain.part_numbering import PartNumbering
+from app.domain.storage import CACHE_NAME, MODELS_NAME, TEMP_NAME, THUMBNAILS_NAME
 
 # Called with how far a step is, 0..1, or `None` when it cannot tell.
 ProgressCallback = Callable[[float | None], None]
@@ -246,13 +247,53 @@ class EventPublisher(Protocol):
         """Deliver one progress event."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class JobFolders:
-    """The folders a job uses."""
+    """Where the app keeps its files right now.
 
-    temp: Path
-    cache: Path
+    The Settings panel can change both folders while the app runs, so everybody reads the paths
+    from here at the moment of use instead of keeping a copy.
+    """
+
+    # Models, kept downloads, temporary files and thumbnails live inside the work folder.
+    work: Path
+    # Where new clips are written.
     output: Path
+    # Clips folders used before: their clips can still be played and deleted.
+    earlier_outputs: tuple[Path, ...] = ()
+
+    @property
+    def temp(self) -> Path:
+        """Partial downloads and other scratch files."""
+        return self.work / TEMP_NAME
+
+    @property
+    def cache(self) -> Path:
+        """Full downloads kept by "Keep downloaded videos"."""
+        return self.work / CACHE_NAME
+
+    @property
+    def models(self) -> Path:
+        """Downloaded model files."""
+        return self.work / MODELS_NAME
+
+    @property
+    def thumbnails(self) -> Path:
+        """Small pictures of videos and clips."""
+        return self.work / THUMBNAILS_NAME
+
+    def create(self) -> None:
+        """Make the folders of the work folder."""
+        for folder in (self.temp, self.cache, self.models):
+            folder.mkdir(parents=True, exist_ok=True)
+
+    def is_clip_location(self, path: Path) -> bool:
+        """True when `path` lies in a folder this app has written clips into."""
+        resolved = path.resolve()
+        return any(
+            resolved.is_relative_to(folder.resolve())
+            for folder in (self.output, *self.earlier_outputs)
+        )
 
 
 class FolderOpener(Protocol):

@@ -35,6 +35,9 @@ from app.domain.job import (
 
 logger = logging.getLogger(__name__)
 
+# A clip that is still being written: `<title>_clip<n>.mp4.part`.
+PART_CLIP_PATTERN = "*_clip*.mp4.part"
+
 
 def unexpected_failure(error: Exception) -> StepFailedError:
     """The failure to record for an error no step foresaw; a full drive is named as such."""
@@ -63,7 +66,8 @@ def cleanup_leftovers(folders: JobFolders) -> None:
         for path in folders.temp.iterdir():
             delete_path(path)
     if folders.output.is_dir():
-        for path in folders.output.glob("*.part"):
+        # Only the app's own half clips: the chosen folder may hold other programs' files.
+        for path in folders.output.glob(PART_CLIP_PATTERN):
             delete_path(path)
     if folders.cache.is_dir():
         for path in folders.cache.iterdir():

@@ -62,7 +62,7 @@ def test_only_made_clips_count_as_made() -> None:
 
 
 def test_a_missing_video_gives_no_picture(tmp_path: Path) -> None:
-    maker = FfmpegThumbnailMaker(tmp_path / "thumbs")
+    maker = FfmpegThumbnailMaker(lambda: tmp_path / "thumbs")
     assert maker.thumbnail("a", tmp_path / "missing.mp4", 10.0) is None
 
 
@@ -87,7 +87,7 @@ def make_video(path: Path, black_seconds: int, picture_seconds: int) -> Path:
 @needs_ffmpeg
 def test_a_real_picture_is_made_remembered_and_forgotten(tmp_path: Path) -> None:
     video = make_video(tmp_path / "clip.mp4", 0, 3)
-    maker = FfmpegThumbnailMaker(tmp_path / "thumbs")
+    maker = FfmpegThumbnailMaker(lambda: tmp_path / "thumbs")
     picture = maker.thumbnail("job_1", video, 3.0)
     assert picture is not None and picture.read_bytes()[:2] == b"\xff\xd8"  # a JPEG
     modified = picture.stat().st_mtime
@@ -103,7 +103,7 @@ def test_a_real_picture_is_made_remembered_and_forgotten(tmp_path: Path) -> None
 @needs_ffmpeg
 def test_a_black_moment_is_skipped_for_a_picture_that_is_not_black(tmp_path: Path) -> None:
     video = make_video(tmp_path / "fade.mp4", 4, 4)  # black for the first half
-    maker = FfmpegThumbnailMaker(tmp_path / "thumbs")
+    maker = FfmpegThumbnailMaker(lambda: tmp_path / "thumbs")
     black_first = candidate_seconds(8.0, 0.25)  # 2 s: black
     chosen = maker._pick_moment(video, black_first)
     assert chosen >= 4.0
@@ -113,6 +113,6 @@ def test_a_black_moment_is_skipped_for_a_picture_that_is_not_black(tmp_path: Pat
 @needs_ffmpeg
 def test_a_video_that_is_all_black_still_gets_a_picture(tmp_path: Path) -> None:
     video = make_video(tmp_path / "black.mp4", 3, 0)
-    maker = FfmpegThumbnailMaker(tmp_path / "thumbs")
+    maker = FfmpegThumbnailMaker(lambda: tmp_path / "thumbs")
     assert maker._pick_moment(video, candidate_seconds(3.0, 0.5)) == 1.5
     assert maker.thumbnail("black", video, 3.0) is not None

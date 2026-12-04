@@ -8,16 +8,17 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
-from app.api import captions, clip_settings, health, jobs, maintenance, source, style
+from app.api import captions, clip_settings, health, jobs, maintenance, source, storage, style
 from app.application.clip_settings_use_cases import PreviewError
 from app.application.job_use_cases import ResumeJobs
-from app.application.maintenance import DataFolders, RemoveStaleFiles
+from app.application.maintenance import RemoveStaleFiles
 from app.config import HOST, Settings, load_settings, server_port
 from app.domain.caption_job import CaptionError
 from app.domain.clip_settings import SettingsError
 from app.domain.clip_style import StyleError
 from app.domain.job import JobError
 from app.domain.source import SourceError
+from app.domain.storage import StorageError
 from app.infrastructure import database
 from app.infrastructure.job_repository import SqliteJobRepository
 from app.infrastructure.process_group import end_children_with_this_process
@@ -34,18 +35,22 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        """Prepare folders and bring the database schema up to date before serving."""
-        for folder in (resolved.temp_dir, resolved.cache_dir, resolved.models_dir):
-            folder.mkdir(parents=True, exist_ok=True)
+        """Bring the database up to date and choose the folders before serving."""
+        resolved.data_dir.mkdir(parents=True, exist_ok=True)
         connection = database.connect(resolved.db_path)
         try:
             database.migrate(connection)
         finally:
             connection.close()
+        engine.storage.apply_saved()
+        engine.folders.create()
         job_store = SqliteJobRepository(resolved.db_path)
         ResumeJobs(job_store, engine.worker, engine.folders).execute()
-        data = DataFolders(engine.folders, resolved.thumbnails_dir, resolved.models_dir)
-        RemoveStaleFiles(job_store, SqliteSourceRepository(resolved.db_path), data).execute()
+        sources = SqliteSourceRepository(resolved.db_path)
+        RemoveStaleFiles(job_store, sources, engine.folders).execute()
+        # After the clean-up, and before anything that would read the files being moved.
+        engine.storage.move_pending()
+        engine.graphics.start()
         engine.worker.start()
         # After the clean-up of `ResumeJobs`, which empties the temp folder.
         engine.captions.resume()
@@ -54,6 +59,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
         engine.worker.stop()
         engine.captions.stop()
         engine.previews.stop()
+        engine.storage.stop()
 
     app = FastAPI(title="OwnClipping Studio", lifespan=lifespan)
     app.state.settings = resolved
@@ -64,6 +70,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
     app.add_exception_handler(PreviewError, clip_settings.preview_error_response)
     app.add_exception_handler(StyleError, style.style_error_response)
     app.add_exception_handler(CaptionError, captions.caption_error_response)
+    app.add_exception_handler(StorageError, storage.storage_error_response)
     app.include_router(health.router, prefix="/api")
     app.include_router(source.router, prefix="/api")
     app.include_router(maintenance.router, prefix="/api")
@@ -74,6 +81,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
     app.include_router(jobs.storage_router, prefix="/api")
     app.include_router(style.router, prefix="/api")
     app.include_router(captions.router, prefix="/api")
+    app.include_router(storage.router, prefix="/api")
     return app
 
 

@@ -6,7 +6,7 @@ Finished clips are never touched. Kept downloads are only removed when the perso
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,22 +14,13 @@ from pathlib import Path
 from app.application.caption_service import CaptionService
 from app.application.heavy_work import HeavySlot
 from app.application.job_ports import CancelToken, JobFolders, JobRepository
-from app.application.job_runner import delete_path
+from app.application.job_runner import PART_CLIP_PATTERN, delete_path
 from app.application.source_ports import SourceRepository
 from app.application.style_preview import StylePreviewService
 from app.domain.download_plan import is_finished_download
 from app.domain.job import ClipStatus, JobError, JobErrorCode
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class DataFolders:
-    """Every folder the app writes temporary or cached files into."""
-
-    jobs: JobFolders
-    thumbnails: Path
-    models: Path
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,26 +51,24 @@ def _is_kept_download(path: Path) -> bool:
     return path.is_file() and is_finished_download(path.name, path.name.split(".", 1)[0])
 
 
-def temporary_paths(folders: DataFolders) -> list[Path]:
+def temporary_paths(folders: JobFolders) -> list[Path]:
     """Everything that can be deleted at any time while nothing is being made."""
-    unfinished_cache = [
-        path for path in _files_in(folders.jobs.cache) if not _is_kept_download(path)
-    ]
+    unfinished_cache = [path for path in _files_in(folders.cache) if not _is_kept_download(path)]
     return [
-        *_files_in(folders.jobs.temp),
-        *_files_in(folders.jobs.output, "*.part"),
+        *_files_in(folders.temp),
+        *_files_in(folders.output, PART_CLIP_PATTERN),
         *unfinished_cache,
         *_files_in(folders.thumbnails),
         *_files_in(folders.models, "*/*.part"),
     ]
 
 
-def kept_paths(folders: DataFolders) -> list[Path]:
+def kept_paths(folders: JobFolders) -> list[Path]:
     """The full downloads kept for later clips."""
-    return [path for path in _files_in(folders.jobs.cache) if _is_kept_download(path)]
+    return [path for path in _files_in(folders.cache) if _is_kept_download(path)]
 
 
-def measure(folders: DataFolders) -> DiskUsage:
+def measure(folders: JobFolders) -> DiskUsage:
     """How much space temporary files and kept downloads take."""
     return DiskUsage(
         sum(size_of(path) for path in temporary_paths(folders)),
@@ -93,9 +82,7 @@ class RemoveStaleFiles:
     The temp folder, half clips and half downloads are emptied by `ResumeJobs`.
     """
 
-    def __init__(
-        self, jobs: JobRepository, sources: SourceRepository, folders: DataFolders
-    ) -> None:
+    def __init__(self, jobs: JobRepository, sources: SourceRepository, folders: JobFolders) -> None:
         """Wire the stores that say which pictures are still shown."""
         self._jobs = jobs
         self._sources = sources
@@ -131,7 +118,8 @@ class Housekeeping:
         captions: CaptionService,
         previews: StylePreviewService,
         slot: HeavySlot,
-        folders: DataFolders,
+        folders: JobFolders,
+        is_moving: Callable[[], bool],
     ) -> None:
         """Wire what has to be idle, and the folders."""
         self._jobs = jobs
@@ -139,6 +127,7 @@ class Housekeeping:
         self._previews = previews
         self._slot = slot
         self._folders = folders
+        self._is_moving = is_moving
 
     def usage(self) -> DiskUsage:
         """How much could be freed."""
@@ -172,9 +161,9 @@ class Housekeeping:
         A preview is cancelled (it can be made again); clips and captions are never stopped.
 
         Raises:
-            JobError: `BUSY` while clips or captions are being made.
+            JobError: `BUSY` while clips or captions are being made or the work folder moves.
         """
-        if self._jobs.active() or self._captions.is_writing:
+        if self._is_moving() or self._jobs.active() or self._captions.is_writing:
             raise JobError(JobErrorCode.BUSY)
         self._previews.cancel()
         with self._slot.hold(CancelToken()):

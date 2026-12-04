@@ -14,8 +14,7 @@ from app.api.schemas import (
     TemporaryFilesResponse,
     UpdateYtDlpResponse,
 )
-from app.api.source import SettingsDep
-from app.application.maintenance import DataFolders, Housekeeping
+from app.application.maintenance import Housekeeping
 from app.application.source_ports import YtDlpUpdater
 from app.application.source_use_cases import UpdateYtDlp
 from app.infrastructure.ytdlp_update import PipYtDlpUpdater
@@ -31,10 +30,16 @@ def get_updater() -> YtDlpUpdater:
     return PipYtDlpUpdater()
 
 
-def get_housekeeping(settings: SettingsDep, jobs: JobsDep, runtime: RuntimeDep) -> Housekeeping:
+def get_housekeeping(jobs: JobsDep, runtime: RuntimeDep) -> Housekeeping:
     """The file housekeeping of the running app."""
-    folders = DataFolders(runtime.folders, settings.thumbnails_dir, settings.models_dir)
-    return Housekeeping(jobs, runtime.captions, runtime.previews, runtime.slot, folders)
+    return Housekeeping(
+        jobs,
+        runtime.captions,
+        runtime.previews,
+        runtime.slot,
+        runtime.folders,
+        lambda: runtime.storage.is_moving,
+    )
 
 
 HousekeepingDep = Annotated[Housekeeping, Depends(get_housekeeping)]

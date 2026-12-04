@@ -44,7 +44,7 @@ def store(
         asked.append(name)
         return io.BytesIO(bodies[name])
 
-    return WhisperModelStore(tmp_path, SMALL_MODELS, opener, lambda _: free)
+    return WhisperModelStore(lambda: tmp_path, SMALL_MODELS, opener, lambda _: free)
 
 
 def test_the_model_is_downloaded_once_with_progress(tmp_path: Path) -> None:
@@ -82,7 +82,7 @@ def test_a_drive_that_fills_up_during_the_download_is_named(tmp_path: Path) -> N
         """Stand in for the download connection."""
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    model = WhisperModelStore(tmp_path, SMALL_MODELS, opener, lambda _: 10**9)
+    model = WhisperModelStore(lambda: tmp_path, SMALL_MODELS, opener, lambda _: 10**9)
     with pytest.raises(StepFailedError) as failure:
         model.ensure(FAST, lambda _: None, CancelToken())
     assert failure.value.code == "disk_full"
@@ -106,7 +106,7 @@ def test_network_problems_get_a_clear_code(tmp_path: Path, reason: object, code:
         """Stand in for the download connection."""
         raise urllib.error.URLError(reason)  # type: ignore[arg-type]
 
-    model = WhisperModelStore(tmp_path, SMALL_MODELS, opener, lambda _: 10**9)
+    model = WhisperModelStore(lambda: tmp_path, SMALL_MODELS, opener, lambda _: 10**9)
     with pytest.raises(StepFailedError) as failure:
         model.ensure(FAST, lambda _: None, CancelToken())
     assert failure.value.code == code

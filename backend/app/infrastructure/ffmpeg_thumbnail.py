@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from app.infrastructure.process import creation_flags, media_threads
@@ -66,8 +67,8 @@ def mean_brightness(gray_bytes: bytes) -> float | None:
 class FfmpegThumbnailMaker:
     """Makes a picture per video the first time it is asked for and then reuses the file."""
 
-    def __init__(self, folder: Path) -> None:
-        """Remember where the pictures are kept."""
+    def __init__(self, folder: Callable[[], Path]) -> None:
+        """Remember where the pictures are kept (that folder can move)."""
         self._folder = folder
 
     def thumbnail(
@@ -84,11 +85,12 @@ class FfmpegThumbnailMaker:
         A picture older than the video is made again, so a clip that was made again never
         shows the old picture.
         """
-        target = self._folder / f"{key}.jpg"
+        folder = self._folder()
+        target = folder / f"{key}.jpg"
         try:
             if target.is_file() and target.stat().st_mtime >= video.stat().st_mtime:
                 return target
-            self._folder.mkdir(parents=True, exist_ok=True)
+            folder.mkdir(parents=True, exist_ok=True)
             second = self._pick_moment(video, candidate_seconds(duration, first_fraction))
             partial = target.with_suffix(".part.jpg")
             result = subprocess.run(
@@ -111,7 +113,7 @@ class FfmpegThumbnailMaker:
 
     def forget(self, key: str) -> None:
         """Delete the remembered picture."""
-        (self._folder / f"{key}.jpg").unlink(missing_ok=True)
+        (self._folder() / f"{key}.jpg").unlink(missing_ok=True)
 
     def _pick_moment(self, video: Path, moments: list[float]) -> float:
         """The first moment whose frame is not almost black; else the brightest one found."""

@@ -7,6 +7,8 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from app.application.caption_use_cases import CaptionsView
+from app.application.folders import FoldersView, FolderView, MoveState
+from app.application.graphics import GraphicsStatus
 from app.application.job_use_cases import snapshot_event
 from app.application.result_use_cases import file_size
 from app.application.style_preview import PreviewState
@@ -22,6 +24,7 @@ from app.domain.caption_settings import (
 )
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode, SplitMode
 from app.domain.clip_style import ClipStyle, PreviewPart
+from app.domain.graphics import GpuPart
 from app.domain.job import ClipJob, ClipStatus, Job, ProgressEvent
 from app.domain.source import Source, SourceKind
 from app.domain.template_catalog import IntroTemplate, OutroTemplate
@@ -410,7 +413,14 @@ class JobResponse(BaseModel):
 
     @classmethod
     def from_domain(cls, job: Job, output_dir: str) -> JobResponse:
-        """Convert the domain object into its API shape."""
+        """Convert the domain object into its API shape.
+
+        `output_dir` is where new clips go; a job whose clips were written elsewhere (the folder
+        was changed since) reports that folder instead.
+        """
+        written = next((clip.output_path for clip in job.clips if clip.output_path), None)
+        if written:
+            output_dir = str(Path(written).parent)
         return cls(
             id=job.id,
             title=job.source.title,
@@ -445,6 +455,124 @@ class StorageResponse(BaseModel):
     today_bytes: int
     today_clips: int
     output_dir: str
+
+
+class FolderResponse(BaseModel):
+    """One folder: where it is, the room left, and why it is not the wanted one."""
+
+    path: str
+    free_bytes: int
+    note: str | None
+    wanted: str | None
+
+    @classmethod
+    def from_domain(cls, folder: FolderView) -> FolderResponse:
+        """Convert the view into its API shape."""
+        return cls(
+            path=str(folder.path),
+            free_bytes=folder.free_bytes,
+            note=folder.note.value if folder.note else None,
+            wanted=str(folder.wanted) if folder.wanted else None,
+        )
+
+
+class MoveResponse(BaseModel):
+    """How far moving the work folder is; `error` is a stable code."""
+
+    status: str
+    percent: float
+    target: str | None
+    error: str | None
+
+    @classmethod
+    def from_domain(cls, move: MoveState) -> MoveResponse:
+        """Convert the state into its API shape."""
+        return cls(
+            status=move.status.value, percent=move.percent, target=move.target, error=move.error
+        )
+
+
+class FoldersResponse(BaseModel):
+    """Both folders of the app and the move."""
+
+    clips: FolderResponse
+    work: FolderResponse
+    move: MoveResponse
+
+    @classmethod
+    def from_domain(cls, view: FoldersView) -> FoldersResponse:
+        """Convert the view into its API shape."""
+        return cls(
+            clips=FolderResponse.from_domain(view.clips),
+            work=FolderResponse.from_domain(view.work),
+            move=MoveResponse.from_domain(view.move),
+        )
+
+
+class FolderBody(BaseModel):
+    """A folder the person chose."""
+
+    path: str = Field(min_length=1, max_length=1000)
+
+
+class PickedFolderResponse(BaseModel):
+    """The folder chosen in the dialog, or `null` when it was closed."""
+
+    path: str | None
+
+
+class GpuResponse(BaseModel):
+    """The graphics card as it is right now."""
+
+    name: str
+    driver: str
+    total_bytes: int
+    free_bytes: int
+
+
+class GpuPartResponse(BaseModel):
+    """Whether a part of the app can use the card, and why not."""
+
+    available: bool
+    reason: str | None
+
+    @classmethod
+    def from_domain(cls, part: GpuPart) -> GpuPartResponse:
+        """Convert the part into its API shape."""
+        return cls(available=part.available, reason=part.reason.value if part.reason else None)
+
+
+class GraphicsResponse(BaseModel):
+    """The "Use graphics card" switch and what it applies to."""
+
+    enabled: bool
+    gpu: GpuResponse | None
+    export: GpuPartResponse
+    captions: GpuPartResponse
+
+    @classmethod
+    def from_domain(cls, status: GraphicsStatus) -> GraphicsResponse:
+        """Convert the status into its API shape."""
+        gpu = status.gpu
+        return cls(
+            enabled=status.enabled,
+            gpu=GpuResponse(
+                name=gpu.name,
+                driver=gpu.driver,
+                total_bytes=gpu.total_bytes,
+                free_bytes=gpu.free_bytes,
+            )
+            if gpu
+            else None,
+            export=GpuPartResponse.from_domain(status.export),
+            captions=GpuPartResponse.from_domain(status.captions),
+        )
+
+
+class GraphicsBody(BaseModel):
+    """Turn the use of the graphics card on or off."""
+
+    enabled: bool
 
 
 class CaptionLineModel(BaseModel):
