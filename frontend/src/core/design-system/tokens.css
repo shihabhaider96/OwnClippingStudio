@@ -112,6 +112,8 @@
   --size-content-max: 80rem;
   --size-dialog-max: 28rem;
   --size-player-max: 40rem;
+  /* Width of the 9:16 picture in the thumbnail editor. */
+  --size-thumbnail-preview: 15rem;
   --size-field-narrow: 8rem;
   --size-template-card: 11rem;
   --size-option-card-min: 12rem;

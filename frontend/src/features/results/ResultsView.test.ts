@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { ApiError } from '@/core/api/client'
 import * as client from '@/core/api/jobClient'
+import * as thumbnailClient from '@/core/api/thumbnailClient'
+import { makeThumbnail } from '@/features/thumbnails/thumbnailFixtures'
 import { createAppI18n } from '@/i18n'
 import { createAppRouter } from '@/router'
 import ResultsView from './ResultsView.vue'
@@ -25,6 +27,10 @@ async function mountView(current: client.JobData | null, latest: client.JobData 
   vi.spyOn(client, 'fetchLatestJob').mockResolvedValue(latest)
   vi.spyOn(client, 'fetchStorage').mockResolvedValue(storage)
   vi.spyOn(client, 'followJob').mockReturnValue(() => undefined)
+  vi.spyOn(thumbnailClient, 'fetchThumbnails').mockResolvedValue({
+    items: [makeThumbnail(1), makeThumbnail(2, { status: 'none', frameCount: 0, version: 0 })],
+    busy: false,
+  })
   useJobStore().job = current
   const router = createAppRouter(createMemoryHistory())
   await router.push('/results')
@@ -135,7 +141,7 @@ describe('ResultsView when done', () => {
     await flushPromises()
     expect(open).toHaveBeenCalledWith('j1', undefined)
     expect(router.currentRoute.value.path).toBe('/results')
-    await wrapper.find('.secondary-button').trigger('click')
+    await button(wrapper, 'Make more clips').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/clips')
   })
@@ -261,5 +267,34 @@ describe('ResultsView after a reload', () => {
   it('explains when there is no job yet', async () => {
     const { wrapper } = await mountView(null, null)
     expect(wrapper.text()).toContain('No clips here')
+  })
+})
+
+describe('ResultsView thumbnails', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('shows the upload help, offers the missing ones and a download where there is one', async () => {
+    const make = vi
+      .spyOn(thumbnailClient, 'makeThumbnails')
+      .mockResolvedValue({ items: [makeThumbnail(1), makeThumbnail(2)], busy: false })
+    const { wrapper } = await mountView(finished)
+    expect(wrapper.text()).toContain('Upload in YouTube Studio: Content → Shorts')
+    const downloads = wrapper.findAll('button').filter((b) => b.text() === 'Download thumbnail')
+    expect(downloads).toHaveLength(1)
+    await button(wrapper, 'Make thumbnails for all clips').trigger('click')
+    await flushPromises()
+    expect(make).toHaveBeenCalledWith('j1', undefined)
+    expect(wrapper.text()).toContain('Every clip has a thumbnail.')
+  })
+
+  it('opens the editor with the frames, looks and words of a clip', async () => {
+    const { wrapper } = await mountView(finished)
+    await button(wrapper, 'Thumbnail').trigger('click')
+    expect(wrapper.text()).toContain('Thumbnail for clip 1')
+    expect(wrapper.findAll('.image-choice__item')).toHaveLength(4)
+    expect(wrapper.text()).toContain('Face zoom + text')
+    expect(wrapper.find('img.thumbnail-editor__preview').attributes('src')).toBe(
+      '/api/jobs/j1/clips/1/shorts-thumbnail?v=1',
+    )
   })
 })

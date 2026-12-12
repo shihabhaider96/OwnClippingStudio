@@ -220,6 +220,7 @@ deleted at the end of the task. Never write to the real `F:\OwnClipping\Clips` o
 | 9 | Polish + testing: edge cases, long videos, live streams, README | ✅ |
 | 10 | Storage on drive F, graphics card speed-up for captions (export stays on the processor) | ✅ |
 | 11 | Find moments: local transcript + local model pick self-contained clips; AI hook and cold open | ✅ |
+| 12 | Shorts thumbnails: best frame per clip, big text, four looks, editor on Results | ✅ |
 
 Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
@@ -227,9 +228,9 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** none; the Find moments fixes are done (see the "Fix" report). Open: short or calm Urdu videos
-may still give only one moment.
-**Last completed work:** Find moments fixes (2026-12-12): never-empty list with "Possible moments" and "Show more",
+**Current task:** none; Shorts thumbnails (Task 12) is done. Open: short or calm Urdu videos may still give only
+one moment.
+**Last completed work:** Task 12 Shorts thumbnails (2026-12-12). Before that: Find moments fixes (2026-12-12): never-empty list with "Possible moments" and "Show more",
 fair review scoring (change on the first score), repeatable results (`moment_results`, seed 0), `my_language` and
 `hide_bad_words` app settings, bad word masking, `length_seconds`. Before that: Task 11 Find moments, real run finished after a power cut (2026-12-12): English link and
 Urdu files searched, clips made with AI hook, cold open and captions; models are in `F:\OwnClipping\Data\models`.
@@ -346,6 +347,15 @@ Urdu files searched, clips made with AI hook, cold open and captions; models are
 
 - Fix, Find moments: `domain/bad_words.py` masks at output only (job start copy, style preview); captions keep real
   text and per-clip `unmasked`. Bump `PROMPT_VERSION` in `moment_prompt.py` when prompts change, or old results are reused.
+
+- Task 12, Shorts thumbnails: `domain/thumbnail.py` (frame scoring, 2-5 word default text, key word, face-avoiding
+  layout, four templates). `JobRunner` calls `ThumbnailService.make` after each clip while the source is still there
+  (never fails the clip); older clips are done on the service's thread from the finished file.
+  `infrastructure/thumbnail_frames.py` (FFmpeg sampling, face detector on square tiles, Face Landmarker for
+  expression), `thumbnail_render.py` (libass, one JPG under 2 MB). Table `clip_thumbnails` (migration `0010`), frames in
+  `<work>/shorts-frames`. API `/api/jobs/{id}/shorts-thumbnails` (+ `/events`) and `.../clips/{n}/shorts-thumbnail`.
+  `/clips/{n}/thumbnail` is still the small card picture. Frontend: `core/api/thumbnailClient.ts`,
+  `features/thumbnails`, `ImageChoice`.
 
 ### Important notes for the next task
 - Find moments: never load the language model while whisper is running (4 GB card). Keep prompts, JSON schema and

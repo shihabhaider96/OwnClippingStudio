@@ -104,6 +104,13 @@ class RemoveStaleFiles:
         stale = [
             path for path in _files_in(self._folders.thumbnails) if path.name not in wanted
         ] + _files_in(self._folders.models, "*/*.part")
+        kept = {
+            clip.id
+            for job in self._jobs.recent()
+            for clip in job.clips
+            if clip.status is ClipStatus.DONE
+        }
+        stale += [p for p in _files_in(self._folders.shorts_frames) if p.name not in kept]
         for path in stale:
             delete_path(path)
         if stale:

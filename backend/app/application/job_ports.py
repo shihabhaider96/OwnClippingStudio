@@ -15,7 +15,14 @@ from app.domain.clip_style import ClipStyle
 from app.domain.crop_path import CropPath, SubjectSample
 from app.domain.job import ClipJob, Job, JobStatus, JobStep, ProgressEvent
 from app.domain.part_numbering import PartNumbering
-from app.domain.storage import CACHE_NAME, MODELS_NAME, MOMENTS_NAME, TEMP_NAME, THUMBNAILS_NAME
+from app.domain.storage import (
+    CACHE_NAME,
+    MODELS_NAME,
+    MOMENTS_NAME,
+    SHORTS_NAME,
+    TEMP_NAME,
+    THUMBNAILS_NAME,
+)
 
 # Called with how far a step is, 0..1, or `None` when it cannot tell.
 ProgressCallback = Callable[[float | None], None]
@@ -310,6 +317,11 @@ class JobFolders:
     def thumbnails(self) -> Path:
         """Small pictures of videos and clips."""
         return self.work / THUMBNAILS_NAME
+
+    @property
+    def shorts_frames(self) -> Path:
+        """The candidate frames of Shorts thumbnails, one folder per clip."""
+        return self.work / SHORTS_NAME
 
     def create(self) -> None:
         """Make the folders of the work folder."""

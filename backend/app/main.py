@@ -18,6 +18,7 @@ from app.api import (
     source,
     storage,
     style,
+    thumbnails,
 )
 from app.application.clip_settings_use_cases import PreviewError
 from app.application.job_use_cases import ResumeJobs
@@ -30,6 +31,7 @@ from app.domain.job import JobError
 from app.domain.moment_job import MomentError
 from app.domain.source import SourceError
 from app.domain.storage import StorageError
+from app.domain.thumbnail import ThumbnailError
 from app.infrastructure import database
 from app.infrastructure.job_repository import SqliteJobRepository
 from app.infrastructure.process_group import end_children_with_this_process
@@ -71,6 +73,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
         engine.worker.stop()
         engine.captions.stop()
         engine.moments.stop()
+        engine.shorts.stop()
         engine.previews.stop()
         engine.storage.stop()
 
@@ -85,6 +88,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
     app.add_exception_handler(CaptionError, captions.caption_error_response)
     app.add_exception_handler(StorageError, storage.storage_error_response)
     app.add_exception_handler(MomentError, moments.moment_error_response)
+    app.add_exception_handler(ThumbnailError, thumbnails.thumbnail_error_response)
     app.include_router(health.router, prefix="/api")
     app.include_router(source.router, prefix="/api")
     app.include_router(maintenance.router, prefix="/api")
@@ -97,6 +101,7 @@ def create_app(settings: Settings | None = None, runtime: Runtime | None = None)
     app.include_router(captions.router, prefix="/api")
     app.include_router(storage.router, prefix="/api")
     app.include_router(moments.router, prefix="/api")
+    app.include_router(thumbnails.router, prefix="/api")
     return app
 
 

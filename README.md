@@ -135,6 +135,13 @@ You can close the app during a job: it continues the next time you start it.
 - **Temporary files:** shows how much space they use and frees it. Kept downloads are only deleted when
   you tick that box. Finished clips are never touched. Leftovers are also cleaned at every start.
 
+## Shorts thumbnails
+
+Every clip gets a 1080x1920 `<clip name>_thumbnail.jpg` next to it. On **Results**, "Thumbnail" on a clip card lets
+you choose another picture, one of four looks, the words and the colored word. "Make thumbnails for all clips" does
+it for older clips. Upload in YouTube Studio: Content → Shorts → pencil icon → Thumbnail → Upload file (your account
+must be verified). A small face model (3.6 MB) is downloaded once.
+
 ## Limits
 
 - One heavy job at a time (making clips, writing captions, rendering a preview or moving the work

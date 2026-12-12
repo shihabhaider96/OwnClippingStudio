@@ -85,13 +85,13 @@ class LibassMetrics:
         return size * line_ratio(font)
 
 
-def _color(rgb: tuple[int, int, int]) -> str:
+def ass_color(rgb: tuple[int, int, int]) -> str:
     """A color the way ASS writes it: blue, green, red."""
     red, green, blue = rgb
     return f"&H{blue:02X}{green:02X}{red:02X}&"
 
 
-def _time(ms: int) -> str:
+def ass_time(ms: int) -> str:
     """A time as `H:MM:SS.cc`."""
     hundredths = max(ms, 0) // 10
     hours, rest = divmod(hundredths, 360_000)
@@ -118,7 +118,7 @@ def _text(picture: CaptionPicture, highlight: tuple[int, int, int]) -> str:
         rows.append(
             mark
             + "".join(
-                f"{{\\1c{_color(highlight)}}}{escape_text(text)}{{\\1c{_color(TEXT_RGB)}}}"
+                f"{{\\1c{ass_color(highlight)}}}{escape_text(text)}{{\\1c{ass_color(TEXT_RGB)}}}"
                 if marked
                 else escape_text(text)
                 for text, marked in pieces
@@ -170,7 +170,7 @@ def _box_event(picture: CaptionPicture, metrics: FontMetrics) -> str:
     left = area.left + (area.width - width) / 2
     top = area.top + (area.height - height) / 2
     tags = (
-        f"{{\\an7\\pos({left:.1f},{top:.1f})\\bord0\\shad0\\1c{_color(BOX_RGB)}"
+        f"{{\\an7\\pos({left:.1f},{top:.1f})\\bord0\\shad0\\1c{ass_color(BOX_RGB)}"
         f"\\1a&H{255 - BOX_OPACITY:02X}&\\p1}}"
     )
     return _event(0, picture, tags + _rounded_box(width, height, size * _CORNER_SHARE) + "{\\p0}")
@@ -191,15 +191,15 @@ def _text_event(picture: CaptionPicture, settings: CaptionSettings) -> str:
 def _event(layer: int, picture: CaptionPicture, text: str) -> str:
     """One `Dialogue` line."""
     return (
-        f"Dialogue: {layer},{_time(picture.start_ms)},{_time(picture.end_ms)},"
+        f"Dialogue: {layer},{ass_time(picture.start_ms)},{ass_time(picture.end_ms)},"
         f"{picture.block.font.value},,0,0,0,,{text}"
     )
 
 
-def _style(font: Font) -> str:
+def ass_style(font: Font) -> str:
     """The named style of one font: white text, black outline, no shadow."""
     family, bold = _FAMILIES[font]
-    white, black = _color(TEXT_RGB), _color(OUTLINE_RGB)
+    white, black = ass_color(TEXT_RGB), ass_color(OUTLINE_RGB)
     # Encoding -1 lets libass find the text direction from the text itself.
     return (
         f"Style: {font.value},{family},48,{white},{white},{black},{black},{bold},0,0,0,"
@@ -233,7 +233,7 @@ def build_ass(
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
         "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
         "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        *[_style(font) for font in sorted(fonts)],
+        *[ass_style(font) for font in sorted(fonts)],
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",

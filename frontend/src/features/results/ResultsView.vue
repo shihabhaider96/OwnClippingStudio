@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { clipFileUrl, clipThumbnailUrl, type ClipStatus, type JobClip } from '@/core/api/jobClient'
+import { thumbnailUrl } from '@/core/api/thumbnailClient'
 import AppCard from '@/core/design-system/components/AppCard.vue'
 import ClipCard from '@/core/design-system/components/ClipCard.vue'
 import ClipListItem from '@/core/design-system/components/ClipListItem.vue'
@@ -22,6 +23,8 @@ import { focusMainContent } from '@/core/utils/focus'
 import { useOnTabVisible } from '@/core/utils/tabVisibility'
 import { formatDateTime, formatTime } from '@/core/utils/time'
 import StepScreen from '@/features/shell/StepScreen.vue'
+import ThumbnailDialog from '@/features/thumbnails/components/ThumbnailDialog.vue'
+import { useThumbnailStore } from '@/features/thumbnails/thumbnailStore'
 import { STEP_PATHS } from '@/router/steps'
 import JobHistoryList from './components/JobHistoryList.vue'
 import { useJobStore } from './jobStore'
@@ -29,6 +32,9 @@ import { useJobStore } from './jobStore'
 const { t, te, locale } = useI18n()
 const router = useRouter()
 const store = useJobStore()
+const thumbnails = useThumbnailStore()
+/** Clip number whose thumbnail is being edited, or `null`. */
+const editing = ref<number | null>(null)
 
 /** Clip number waiting for the delete confirmation, or `null`. */
 const pendingDelete = ref<number | null>(null)
@@ -41,7 +47,10 @@ onMounted(() => {
   if (store.job) void Promise.all([store.loadStorage(), store.loadHistory()])
   else void store.loadLatest()
 })
-onUnmounted(() => store.unfollow())
+onUnmounted(() => {
+  store.unfollow()
+  thumbnails.unfollow()
+})
 useOnTabVisible(() => void store.sync())
 
 const job = computed(() => store.job)
@@ -50,6 +59,14 @@ const failedCount = computed(() => store.failedClips.length)
 /** Clips shown in the grid: finished ones and failed ones (deleted ones are gone). */
 const gridClips = computed(
   () => job.value?.clips.filter((clip) => clip.status === 'done' || clip.status === 'failed') ?? [],
+)
+// A finished, deleted or retried clip changes which thumbnails there are.
+watch(
+  () => `${store.job?.id ?? ''}:${store.readyClips.map((clip) => clip.position).join(',')}`,
+  () => {
+    if (store.job && store.readyClips.length > 0) void thumbnails.load(store.job.id)
+  },
+  { immediate: true },
 )
 const playingClip = computed(() => job.value?.clips.find((c) => c.position === playing.value))
 
@@ -94,10 +111,28 @@ function rangeOf(clip: JobClip): string {
   return t('results.range', { start: formatTime(clip.start), end: formatTime(clip.end) })
 }
 
-/** The range and, once there is a file, its size. */
+/** The range and, once there is a file, its size; a thumbnail still to come is named too. */
 function detailOf(clip: JobClip): string {
   if (clip.sizeBytes === null) return rangeOf(clip)
-  return t('results.rangeSize', { range: rangeOf(clip), size: formatBytes(clip.sizeBytes) })
+  const detail = t('results.rangeSize', {
+    range: rangeOf(clip),
+    size: formatBytes(clip.sizeBytes),
+  })
+  const status = thumbnails.itemOf(clip.position)?.status
+  if (status !== 'waiting' && status !== 'making' && status !== 'failed') return detail
+  return `${detail} · ${t(`thumbnails.${status}`)}`
+}
+
+/** Whether a clip has a finished thumbnail. */
+function hasThumbnail(clip: JobClip): boolean {
+  return thumbnails.itemOf(clip.position)?.status === 'ready'
+}
+
+/** Saves a clip's thumbnail with the browser's download. */
+function downloadThumbnail(position: number): void {
+  const item = thumbnails.itemOf(position)
+  if (!job.value || !item) return
+  saveAs(thumbnailUrl(job.value.id, position, item.version, true))
 }
 
 /** The jobs of the history in words. */
@@ -126,13 +161,17 @@ function cardStatus(clip: JobClip): string {
   return clip.status === 'failed' ? errorText(clip.error) : t('results.card.missing')
 }
 
-/** Saves a clip with the browser's download (the backend answers as an attachment). */
-function download(clip: JobClip): void {
-  if (!job.value) return
+/** Starts a browser download; the backend answers with the file as an attachment. */
+function saveAs(url: string): void {
   const link = document.createElement('a')
-  link.href = clipFileUrl(job.value.id, clip.position, true)
+  link.href = url
   link.download = ''
   link.click()
+}
+
+/** Saves a clip. */
+function download(clip: JobClip): void {
+  if (job.value) saveAs(clipFileUrl(job.value.id, clip.position, true))
 }
 
 /** Deletes the clip the person confirmed. */
@@ -254,6 +293,23 @@ function makeMore(): void {
           </InfoHint>
           <InfoHint v-if="store.loadFailed" tone="warning">{{ t('results.loadFailed') }}</InfoHint>
         </AppCard>
+        <AppCard v-if="readyCount > 0">
+          <SecondaryButton
+            :disabled="thumbnails.busy || thumbnails.missingCount === 0"
+            @click="thumbnails.make()"
+          >
+            {{ t('thumbnails.makeAll') }}
+          </SecondaryButton>
+          <InfoHint
+            v-if="thumbnails.items.length > 0 && !thumbnails.busy && thumbnails.missingCount === 0"
+          >
+            {{ t('thumbnails.allMade') }}
+          </InfoHint>
+          <InfoHint>{{ t('thumbnails.uploadHelp') }}</InfoHint>
+          <InfoHint v-if="thumbnails.error && editing === null" tone="error">
+            {{ t(`thumbnails.errors.${thumbnails.error}`) }}
+          </InfoHint>
+        </AppCard>
         <ul v-if="gridClips.length > 0" class="results__grid">
           <li v-for="clip in gridClips" :key="clip.position">
             <ClipCard
@@ -274,6 +330,20 @@ function makeMore(): void {
                   @click="download(clip)"
                 >
                   {{ t('results.card.download') }}
+                </TextButton>
+                <TextButton
+                  v-if="thumbnails.itemOf(clip.position)"
+                  :aria-label="t('thumbnails.editLabel', { number: clip.position })"
+                  @click="editing = clip.position"
+                >
+                  {{ t('thumbnails.edit') }}
+                </TextButton>
+                <TextButton
+                  v-if="hasThumbnail(clip)"
+                  :aria-label="t('thumbnails.downloadLabel', { number: clip.position })"
+                  @click="downloadThumbnail(clip.position)"
+                >
+                  {{ t('thumbnails.download') }}
                 </TextButton>
                 <TextButton
                   :aria-label="t('results.card.openFolderLabel', { number: clip.position })"
@@ -323,6 +393,13 @@ function makeMore(): void {
       </AppCard>
     </template>
   </StepScreen>
+  <ThumbnailDialog
+    :job-id="job?.id ?? null"
+    :position="editing"
+    @close="editing = null"
+    @download="downloadThumbnail"
+    @open-folder="store.showFolder($event)"
+  />
   <ConfirmDialog
     :open="confirmingCancel"
     :title="t('results.cancel.title')"

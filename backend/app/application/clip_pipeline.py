@@ -58,6 +58,8 @@ class ClipContext:
     crop_path: CropPath | None = None
     temp_files: list[Path] = field(default_factory=list)
     output_path: Path | None = None
+    # How the clip itself was framed (without a cold open), for the thumbnail's frames.
+    request: RenderRequest | None = None
 
 
 class ClipStep(Protocol):
@@ -214,6 +216,7 @@ class RenderClip:
             frame_rate=context.frame_rate,
             captions=context.clip.captions if style.captions.is_on else (),
         )
+        context.request = request
         opening = context.clip.cold_open
         if opening is not None:
             offset = opening.start - context.clip.clip.start

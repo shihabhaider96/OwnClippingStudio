@@ -2,6 +2,77 @@
 
 Task reports, newest first.
 
+## Task 12: Shorts thumbnails  (2026-12-12)
+
+### Summary
+Every clip now gets a 1080x1920 JPG (`<clip name>_thumbnail.jpg`, next to the clip). The Results screen has a
+thumbnail editor per clip (4 frames, 4 looks, text, colored word), "Download thumbnail", "Make thumbnails for all
+clips" and the YouTube Studio upload help line. Checks: backend ruff, ruff format, mypy, pytest (1284) pass; frontend
+lint, type-check, test (520), build and story:build pass.
+
+### What was implemented
+- **Frames:** 2 per second of the clip are sampled, framed like the clip but without captions or template text, and
+  scored on sharpness, brightness, face size, expression and closed eyes. First and last second are skipped; the
+  best 4 that are apart in time are offered.
+- **Text:** AI hook line, else Hook text, else the video title, shortened to at most 5 words. Editable (60
+  characters). One yellow key word (changeable). Anton in capitals, Noto Naskh Arabic for Urdu, Noto Sans Devanagari
+  for Hindi, drawn by libass. "Hide bad words" applies to the picture too.
+- **Layout:** inside the safe area (top 10%, bottom 20%, sides 8%), above or below the faces. Looks: Big text bottom
+  (default), Big text top, Text in a box, Face zoom + text.
+- **Preview:** the editor shows the real output file; a change redraws it (0.2 s), typing after 0.8 s.
+- **Older clips:** made on request from the finished clip file.
+- A thumbnail that fails never fails its clip; the reason is shown and it can be made again. Deleting a clip deletes
+  its thumbnail and frames.
+
+### Files created
+Backend: `domain/thumbnail.py`, `application/thumbnail_service.py`, `thumbnail_ports.py`,
+`infrastructure/thumbnail_frames.py`, `thumbnail_render.py`, `thumbnail_repository.py`, migration
+`0010_shorts_thumbnails.sql`, `api/thumbnails.py`, `tests/test_thumbnail_domain.py`, `test_thumbnails_api.py`,
+`test_thumbnail_real.py`. Frontend: `core/api/thumbnailClient.ts`, `features/thumbnails/` (store, `ThumbnailEditor`,
+`ThumbnailDialog`, stories, tests, fixtures), `ImageChoice.vue` (+ story).
+
+### Files changed
+`job_runner.py` (makes the thumbnail while the source is still there), `clip_pipeline.py`, `job_ports.py`,
+`domain/storage.py` (`shorts-frames`), `maintenance.py`, `result_use_cases.py`, `api/jobs.py`, `runtime.py`,
+`main.py`, `ass_subtitles.py`, `face_finder.py`, `tests/job_fakes.py`, `ResultsView.vue` (+ test), `ClipCard.vue`,
+`tokens.css`, `en.json`, `README.md`.
+
+### Design decisions
+- Frames come from the source during the job, so there are no burned captions under the new text. Section downloads
+  are deleted after the clip, so this is the only moment it is free.
+- "Expressive look" uses MediaPipe's Face Landmarker (free, 3.6 MB, downloaded once into `models`): smile, open
+  mouth, raised brows, wide eyes, and a penalty for closed eyes. Faces are still found with the "Follow the person"
+  detector; it looks at square tiles here and ignores faces in the blurred bars.
+- A thumbnail is always 9:16; a landscape "Original" clip gets the blurred background.
+- Frames are kept in `<work>/shorts-frames` (about 0.7 MB per clip) so another one can be chosen later.
+
+### Real test (test backend on port 8765, temp folders in TestScratch, deleted afterwards)
+Copies of two real clips (two people in a kitchen) and a public-domain NASA interview (landscape, "Follow the
+person" and "Fit with blur"). Thumbnails were made with each job (all under 300 KB); English, Urdu and Hindi text in
+all looks was checked by eye; remaking from a finished clip took 7 s; delete removed the files. The Results screen
+and editor were checked in Chromium, light and dark, with no console errors. Found and fixed: faces picked up in the
+blurred background, loose line spacing, `@mentions` in default text.
+
+### How to test
+1. Make 2-3 clips. Each card gets "Thumbnail" and "Download thumbnail"; the JPG lies next to the clip.
+2. Open "Thumbnail": choose another picture and look, type Urdu or Hindi text, pick the colored word.
+3. Open an older job and press "Make thumbnails for all clips".
+
+### Known issues / limitations
+- Small faces (under about a tenth of the picture width), profiles and faces cut by the edge are often missed. In one
+  NASA clip a man in the control room won over the small astronaut; the astronaut frames were still offered.
+- Older clips use the finished video, so captions or hook text already in it show under the new text.
+- Thumbnails waiting for older clips are forgotten when the app closes; press the button again.
+- The colored word can only be chosen for texts of two or more words; there is one highlight color.
+- Uploading custom Shorts thumbnails depends on your YouTube account being verified.
+
+### Suggested commit message
+```
+feat: shorts thumbnails - best frame, big text in Urdu/Hindi/English, four looks, editor on Results
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+```
+
 ## Fix: Find moments (from the Task 11 report)  (2026-12-12)
 
 ### Summary

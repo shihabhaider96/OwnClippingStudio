@@ -15,18 +15,24 @@ from app.application.job_worker import JobWorker
 from app.application.moment_listening import Listening
 from app.application.moment_service import MomentService, SearchTools
 from app.application.style_preview import StylePreviewService
+from app.application.thumbnail_service import ThumbnailService
 from app.config import Settings
+from app.infrastructure.ass_subtitles import LibassMetrics
 from app.infrastructure.caption_repository import SqliteCaptionRepository
 from app.infrastructure.disk import ShutilDiskSpace
 from app.infrastructure.event_broker import EventBroker
-from app.infrastructure.face_finder import MediaPipeSubjectFinder
+from app.infrastructure.face_finder import MediaPipeSubjectFinder, ensure_model
 from app.infrastructure.ffmpeg_audio import FfmpegAudioExtractor
 from app.infrastructure.ffmpeg_render import FfmpegClipRenderer
 from app.infrastructure.ffmpeg_thumbnail import FfmpegThumbnailMaker
 from app.infrastructure.folder_opener import SystemFolderOpener
 from app.infrastructure.folder_system import LocalFolderSystem
+from app.infrastructure.font_metrics import BundledFontMetrics
 from app.infrastructure.gpu_probe import NvidiaProbe
-from app.infrastructure.job_repository import SqliteJobRepository
+from app.infrastructure.job_repository import (
+    SqliteAppSettingsRepository,
+    SqliteJobRepository,
+)
 from app.infrastructure.llama_server import LlamaLanguageModel
 from app.infrastructure.media_probe import FfprobeMediaProbe
 from app.infrastructure.moment_models import MomentModelStore
@@ -38,6 +44,9 @@ from app.infrastructure.moment_repository import (
 )
 from app.infrastructure.recordings import WavRecordings
 from app.infrastructure.storage_settings import SqliteStorageSettings
+from app.infrastructure.thumbnail_frames import FfmpegFrameAnalyzer
+from app.infrastructure.thumbnail_render import FfmpegThumbnailRenderer
+from app.infrastructure.thumbnail_repository import SqliteThumbnailRepository
 from app.infrastructure.whisper_model import WhisperModelStore
 from app.infrastructure.whisper_transcriber import ProcessTranscriber
 from app.infrastructure.ytdlp_download import YtDlpProcessDownloader
@@ -62,6 +71,8 @@ class Runtime:
     storage: FolderService
     graphics: GraphicsService
     moments: MomentService
+    # Shorts thumbnails of the finished clips (`thumbnails` above are the small card pictures).
+    shorts: ThumbnailService
 
 
 def build_runtime(settings: Settings) -> Runtime:
@@ -86,9 +97,20 @@ def build_runtime(settings: Settings) -> Runtime:
             RenderClip(renderer),
         ]
     )
-    runner = JobRunner(jobs, downloader, pipeline, folders, broker)
     # Clip jobs, previews and captions share one slot: only one heavy job runs at a time.
     slot = HeavySlot()
+    shorts = ThumbnailService(
+        SqliteThumbnailRepository(settings.db_path),
+        FfmpegFrameAnalyzer(lambda: folders.models, ensure_model),
+        FfmpegThumbnailRenderer(),
+        LibassMetrics(BundledFontMetrics()),
+        jobs,
+        SqliteAppSettingsRepository(settings.db_path),
+        probe,
+        folders,
+        slot,
+    )
+    runner = JobRunner(jobs, downloader, pipeline, folders, broker, shorts.make)
     previews = StylePreviewService(downloader, probe, renderer, folders, slot)
     speech_models = WhisperModelStore(lambda: folders.models)
     transcriber = ProcessTranscriber(graphics.speech_compute_type)
@@ -143,7 +165,7 @@ def build_runtime(settings: Settings) -> Runtime:
         captions,
         previews,
         slot,
-        also_busy=lambda: moments.is_searching,
+        also_busy=lambda: moments.is_searching or shorts.is_busy,
     )
     return Runtime(
         folders,
@@ -158,4 +180,5 @@ def build_runtime(settings: Settings) -> Runtime:
         storage,
         graphics,
         moments,
+        shorts,
     )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -61,9 +62,14 @@ class DeleteClip:
     """Remove a finished clip's file. The row stays (as `deleted`) so clip numbers never change."""
 
     def __init__(
-        self, jobs: JobRepository, folders: JobFolders, thumbnails: ThumbnailMaker
+        self,
+        jobs: JobRepository,
+        folders: JobFolders,
+        thumbnails: ThumbnailMaker,
+        forget_shorts: Callable[[str, Path | None], None] | None = None,
     ) -> None:
-        """Wire the store, the folders and the thumbnails."""
+        """Wire the store, the folders, the small pictures and the Shorts thumbnails."""
+        self._forget_shorts = forget_shorts
         self._jobs = jobs
         self._folders = folders
         self._thumbnails = thumbnails
@@ -78,6 +84,8 @@ class DeleteClip:
         clip = find_clip(job, position)
         if clip.status is not ClipStatus.DONE:
             raise JobError(JobErrorCode.CLIP_NOT_READY, f"{job_id}/{position}")
+        if self._forget_shorts is not None:
+            self._forget_shorts(clip.id, Path(clip.output_path) if clip.output_path else None)
         if clip.output_path:
             path = Path(clip.output_path).resolve()
             # Only files in folders this app wrote clips into are ever deleted.

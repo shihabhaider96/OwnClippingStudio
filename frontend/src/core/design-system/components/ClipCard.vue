@@ -150,4 +150,9 @@ defineEmits<{
   flex-wrap: wrap;
   gap: var(--space-1);
 }
+
+/* A label that needs two lines on a narrow card still lines up with the others. */
+.clip-card__actions :slotted(button) {
+  text-align: start;
+}
 </style>

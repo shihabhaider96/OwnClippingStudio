@@ -18,6 +18,7 @@ from app.application.job_ports import (
     ProgressCallback,
     StepFailedError,
 )
+from app.application.thumbnail_ports import ClipThumbnailer, FrameSource
 from app.domain.clip_settings import OutputMode
 from app.domain.disk_estimate import says_disk_full
 from app.domain.download_plan import DownloadMode, cache_key, is_finished_download
@@ -110,8 +111,10 @@ class JobRunner:
         pipeline: ClipPipeline,
         folders: JobFolders,
         publisher: EventPublisher,
+        thumbnailer: ClipThumbnailer | None = None,
     ) -> None:
         """Wire the stores, yt-dlp, the clip steps, the folders and the progress stream."""
+        self._thumbnailer = thumbnailer
         self._jobs = jobs
         self._downloader = downloader
         self._pipeline = pipeline
@@ -210,6 +213,7 @@ class JobRunner:
             clip.output_path = str(context.output_path) if context.output_path else None
             state.finished += 1
             self._jobs.save_clip(clip)
+            self._make_thumbnail(state, clip, context)
             self._emit(state, clip, None, None, force=True)
         except Cancelled:
             raise
@@ -225,6 +229,13 @@ class JobRunner:
         finally:
             for path in context.temp_files:
                 delete_path(path)
+
+    def _make_thumbnail(self, state: _RunState, clip: ClipJob, context: ClipContext) -> None:
+        """While the source media is still here, pick frames from it (without captions)."""
+        if self._thumbnailer is None or context.request is None or context.output_path is None:
+            return
+        source = FrameSource(context.request)
+        self._thumbnailer(state.job, clip, source, context.output_path, state.cancel)
 
     def _mark_failed(self, state: _RunState, clip: ClipJob, error: StepFailedError) -> None:
         """Record why a clip failed and tell the listeners."""

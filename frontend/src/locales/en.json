@@ -870,5 +870,57 @@
       "coldOpen": "Cold open",
       "coldOpenHint": "Plays the most striking 2 to 3 seconds first, then the clip from its start."
     }
+  },
+  "thumbnails": {
+    "title": "Thumbnail for clip {number}",
+    "close": "Close",
+    "makeAll": "Make thumbnails for all clips",
+    "allMade": "Every clip has a thumbnail.",
+    "uploadHelp": "Upload in YouTube Studio: Content → Shorts → pencil icon → Thumbnail → Upload file. Your account must be verified.",
+    "edit": "Thumbnail",
+    "editLabel": "Edit the thumbnail of clip {number}",
+    "download": "Download thumbnail",
+    "downloadLabel": "Download the thumbnail of clip {number}",
+    "make": "Make thumbnail",
+    "makeLabel": "Make a thumbnail for clip {number}",
+    "remake": "Find frames again",
+    "making": "Making the thumbnail…",
+    "waiting": "Thumbnail waiting",
+    "failed": "No thumbnail",
+    "updating": "Updating the picture…",
+    "previewAlt": "Thumbnail of clip {number}",
+    "frames": "Picture",
+    "frame": "Picture {number}",
+    "template": "Look",
+    "templates": {
+      "big_bottom": {
+        "name": "Big text bottom",
+        "hint": "Large words under the face."
+      },
+      "big_top": {
+        "name": "Big text top",
+        "hint": "Large words above the face."
+      },
+      "boxed": {
+        "name": "Text in a box",
+        "hint": "Words on a dark box, easy to read on busy pictures."
+      },
+      "face_zoom": {
+        "name": "Face zoom + text",
+        "hint": "The face is enlarged, with the words below it."
+      }
+    },
+    "text": "Text",
+    "textHint": "2 to 5 words read best on a phone. Leave empty for the suggested text.",
+    "highlight": "Colored word",
+    "errors": {
+      "thumbnail_not_made": "This clip has no thumbnail yet. Make one first.",
+      "thumbnail_frames_failed": "The pictures of this clip could not be read. Try again.",
+      "thumbnail_render_failed": "The thumbnail could not be drawn. Check free disk space and try again.",
+      "thumbnail_clip_missing": "The clip file cannot be read, so no thumbnail can be made.",
+      "clip_not_ready": "The clip file is gone, so its thumbnail cannot be changed.",
+      "unknown": "Something went wrong with the thumbnail. Try again.",
+      "backend_unreachable": "The app is not reachable. Start it with scripts/start.ps1."
+    }
   }
 }

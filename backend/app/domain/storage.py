@@ -18,10 +18,12 @@ TEMP_NAME = "temp"
 CACHE_NAME = "cache"
 MODELS_NAME = "models"
 THUMBNAILS_NAME = "thumbnails"
+# The frames offered for Shorts thumbnails, kept so another one can be chosen later.
+SHORTS_NAME = "shorts-frames"
 # The sound of videos while they are searched for moments.
 MOMENTS_NAME = "moments"
 # Moved along when the work folder changes; temporary files are not worth moving.
-MOVED_NAMES = (MODELS_NAME, CACHE_NAME, THUMBNAILS_NAME)
+MOVED_NAMES = (MODELS_NAME, CACHE_NAME, THUMBNAILS_NAME, SHORTS_NAME)
 _WORK_NAMES = (TEMP_NAME, MOMENTS_NAME, *MOVED_NAMES)
 
 

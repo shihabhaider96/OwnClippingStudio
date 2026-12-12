@@ -50,19 +50,19 @@ def faces_from_boxes(
     ]
 
 
-def ensure_model(models_dir: Path) -> Path | None:
-    """The face model file; downloaded once (230 KB) on first use. `None` when offline."""
-    target = models_dir / MODEL_NAME
+def ensure_model(models_dir: Path, name: str = MODEL_NAME, url: str = MODEL_URL) -> Path | None:
+    """A face model file (by default the detector, 230 KB); downloaded once. `None` when offline."""
+    target = models_dir / name
     if target.is_file():
         return target
     models_dir.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".part")
     try:
-        with urllib.request.urlopen(MODEL_URL, timeout=_DOWNLOAD_TIMEOUT_SECONDS) as response:
+        with urllib.request.urlopen(url, timeout=_DOWNLOAD_TIMEOUT_SECONDS) as response:
             partial.write_bytes(response.read())
         partial.replace(target)
     except OSError:
-        logger.warning("Could not download the face model; clips use a centre crop.", exc_info=True)
+        logger.warning("Could not download the face model %s.", name, exc_info=True)
         partial.unlink(missing_ok=True)
         return None
     return target

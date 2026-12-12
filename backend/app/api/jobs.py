@@ -191,7 +191,8 @@ def retry_clip(job_id: str, position: int, jobs: JobsDep, runtime: RuntimeDep) -
 @router.delete("/{job_id}/clips/{position}", response_model=JobResponse)
 def delete_clip(job_id: str, position: int, jobs: JobsDep, runtime: RuntimeDep) -> JobResponse:
     """Delete a finished clip's file from the PC."""
-    job = DeleteClip(jobs, runtime.folders, runtime.thumbnails).execute(job_id, position)
+    delete = DeleteClip(jobs, runtime.folders, runtime.thumbnails, runtime.shorts.forget)
+    job = delete.execute(job_id, position)
     return JobResponse.from_domain(job, str(runtime.folders.output))
 
 

@@ -25,6 +25,8 @@ from app.application.job_runner import JobRunner
 from app.application.job_worker import JobWorker
 from app.application.source_ports import MediaFileInfo
 from app.application.style_preview import StylePreviewService
+from app.application.thumbnail_ports import FrameSource
+from app.application.thumbnail_service import ThumbnailService
 from app.domain.caption_settings import CaptionLanguage, CaptionQuality
 from app.domain.captions import CaptionWord
 from app.domain.clip_settings import ClipRange, ClipSettings, OutputMode
@@ -33,11 +35,17 @@ from app.domain.download_plan import DownloadMode
 from app.domain.graphics import GpuInfo, GpuPart, GpuReason
 from app.domain.job import ClipJob, Job, ProgressEvent
 from app.domain.source import Source, SourceKind
+from app.domain.style_layout import Font
+from app.domain.thumbnail import FrameStats, Region, TextLayout
 from app.infrastructure.caption_repository import SqliteCaptionRepository
 from app.infrastructure.event_broker import EventBroker
 from app.infrastructure.folder_system import LocalFolderSystem
-from app.infrastructure.job_repository import SqliteJobRepository
+from app.infrastructure.job_repository import (
+    SqliteAppSettingsRepository,
+    SqliteJobRepository,
+)
 from app.infrastructure.storage_settings import SqliteStorageSettings
+from app.infrastructure.thumbnail_repository import SqliteThumbnailRepository
 from app.runtime import Runtime
 
 
@@ -360,6 +368,68 @@ def make_engine(tmp_path: Path, db_path: Path) -> Engine:
     return Engine(downloader, probe, finder, renderer, folders, runner, events)
 
 
+class FakeAnalyzer:
+    """Pretends to look through a clip: a sharp, smiling face in every frame."""
+
+    def __init__(self) -> None:
+        """Remember what was asked for; tests set the failure."""
+        self.sources: list[FrameSource] = []
+        self.error: StepFailedError | None = None
+
+    def sample(self, source: FrameSource, cancel: CancelToken) -> list[FrameStats]:
+        """Two frames a second for the whole clip."""
+        cancel.raise_if_cancelled()
+        if self.error:
+            raise self.error
+        self.sources.append(source)
+        face = Region(0.3, 0.25, 0.4, 0.2)
+        return [
+            FrameStats(index / 2, 100.0 + index % 7, 120.0, face, 0.5)
+            for index in range(int(source.request.length * 2))
+        ]
+
+    def extract(self, source: FrameSource, time: float, target: Path) -> None:
+        """Write a small file as the frame."""
+        target.write_bytes(b"frame")
+
+
+class FakeThumbnailRenderer:
+    """Writes a small file instead of drawing, and remembers the words."""
+
+    def __init__(self) -> None:
+        """Nothing drawn yet."""
+        self.drawn: list[tuple[TextLayout, list[str], int | None, Region | None]] = []
+        self.error: StepFailedError | None = None
+
+    def render(
+        self,
+        frame: Path,
+        window: Region | None,
+        layout: TextLayout,
+        words: list[str],
+        highlight: int | None,
+        target: Path,
+    ) -> None:
+        """Record the request."""
+        if self.error:
+            raise self.error
+        self.drawn.append((layout, words, highlight, window))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"jpeg")
+
+
+class FakeMetrics:
+    """Every letter is half as wide as the size is high."""
+
+    def width(self, font: Font, text: str, size: int) -> float:
+        """Width of a line."""
+        return len(text) * size * 0.5
+
+    def line_height(self, font: Font, size: int) -> float:
+        """Height of a line."""
+        return float(size)
+
+
 class FakeGraphicsProbe:
     """A graphics card the test describes; none at all by default."""
 
@@ -390,6 +460,22 @@ class FakeGraphicsProbe:
         return self.captions
 
 
+def make_shorts(engine: Engine, slot: HeavySlot) -> ThumbnailService:
+    """Shorts thumbnails on fakes, stored in the engine's database."""
+    database_path = engine.folders.work / "jobs.db"
+    return ThumbnailService(
+        SqliteThumbnailRepository(database_path),
+        FakeAnalyzer(),
+        FakeThumbnailRenderer(),
+        FakeMetrics(),
+        SqliteJobRepository(database_path),
+        SqliteAppSettingsRepository(database_path),
+        engine.probe,
+        engine.folders,
+        slot,
+    )
+
+
 def make_runtime(
     engine: Engine, disk: FakeDisk | None = None, graphics: FakeGraphicsProbe | None = None
 ) -> Runtime:
@@ -400,6 +486,8 @@ def make_runtime(
     The database lies in the engine's work folder, which is the app's data folder.
     """
     slot = HeavySlot()
+    shorts = make_shorts(engine, slot)
+    engine.runner._thumbnailer = shorts.make
     captions = CaptionService(
         SqliteCaptionRepository(engine.folders.work / "jobs.db"),
         engine.downloader,
@@ -444,6 +532,7 @@ def make_runtime(
         storage,
         GraphicsService(graphics or FakeGraphicsProbe(), chosen),
         search.service,
+        shorts,
     )
 
 
