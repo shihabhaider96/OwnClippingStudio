@@ -2,6 +2,100 @@
 
 Task reports, newest first.
 
+## Task 11: Find moments  (2026-12-12)
+
+### Summary
+"Find moments" works end to end on this PC: the app listens to a video, a local model picks self-contained
+moments, and real clips were made from them with the AI hook line, the cold open and word-highlight captions.
+English was tested on a 43-minute link and Urdu on two local files. **Urdu works for speech to text, language
+and candidate titles, but the final scoring dropped every Urdu candidate (see "Known issues"), so no Urdu clips
+were made from found moments.** A power cut stopped the first real run; it was resumed, not restarted.
+Checks at the end: backend ruff, ruff format, mypy and pytest (1136) pass; frontend lint, type-check, test (503)
+and build pass.
+
+### Power cut and what was checked
+- The tree was clean on branch `shihabb` (only the WIP commit), so nothing in the code was lost.
+- `jobs.db`: `PRAGMA integrity_check` returned `ok` (schema 8). The saved transcript (5 of 5 pieces, 43 minutes)
+  and the search record were valid JSON, with no cut-off rows.
+- All downloaded files matched their pinned size and SHA-256 (Qwen3.5-4B, YAMNet, whisper `base` and `small`,
+  the llama.cpp zip; the 53 extracted runtime files matched the zip). Nothing needed repairing or re-downloading.
+- The search resumed at "finding 55%" from its saved progress, without a download or a new transcript.
+
+### Real timings (43-minute English video, "Better" model, this PC)
+| Step | Time |
+|---|---|
+| Models (runtime, Qwen3.5-4B, YAMNet, whisper), first search only | about 30 minutes in the first run (log: downloads at 90% after 28 min), set by the network |
+| Audio + speech to text + sound (graphics card) | about 7 minutes (listening stage 8 to 50% took about 6 min) |
+| Local model: finding and checking (transcript already saved) | 745 s (12.4 min) |
+| One search without downloads | about 19 minutes, so about 27 minutes per hour of video |
+| Re-search with a saved transcript | 745 s for 43 minutes, about 17 minutes per hour |
+
+Urdu local files, "Better", Urdu chosen: 383 s file 184 s; 220 s file 189 s (the language model call dominates for short files).
+Clips: 3 moment clips (67 s, 45 s, 84 s) from the link took 386 to 411 s in total, almost all of it section
+download and encoding on the processor. Captions of found moments were ready at once, cut from the saved transcript.
+RAM: about 7 GB was free when the model started (Chrome, VS Code and Discord open); one heavy process at a time.
+
+### Found moments
+**English** (first run, resumed after the power cut, 9 moments; second run from the saved transcript, 5 moments):
+the second run is listed. The two lists agree on the top ones but are not identical, because the model is not deterministic.
+| Score | Category | Title |
+|---|---|---|
+| 70 | story | I faked blindness in one eye for years |
+| 66 | surprising | The Coventry Fear Story |
+| 61 | surprising | I'm a target. I train to stay on top. |
+| 57 | story | She stalked me for three days |
+| 56 | story | Fighter gets hit in groin in Hawaii |
+First run also had "Millwall trip was terrifying" (62), "The shocking scene at the stadium" (60) and
+"Why I train against myself" (56).
+
+**Urdu** (language set to Urdu, speech correctly written in Urdu script; auto detect called it Hindi and wrote
+Devanagari, so Urdu should be chosen by hand). The 220 s talk had three candidates with proper Urdu titles
+(for example "استخارہ کا سادہ مطلب", "استخارہ کی اصل بات", "استخارہ کے بعد کیا ہوگا"). After the second check they
+scored 33 to 36, under the shown limit of 55, so the list was empty. The 383 s maths lecture also gave no moments.
+
+### What was seen in the clips (3 clips, 1080x1920)
+- Fit with blur framing with the whole picture in the middle; the AI hook line on the opening frame
+  ("Running for my life at a football match?", "I faked blindness in one eye for years", "I'm a target. I train to
+  stay on top."); word-highlight captions with the spoken word in yellow; a `.srt` next to each clip.
+- The cold open was added to clips 1 and 2 (2.2 s and 2.4 s longer than the moment), not to clip 3, whose moment
+  has none; clip 1 shows the cold-open words as captions in its first seconds.
+- Caption errors of the speech model are visible ("resuming talent", "I've got a sore rumb of your eyes"). The
+  interview also discusses racist abuse and the transcript contains the slur as spoken; captions can be edited in the editor.
+- Browser check (Chromium, light and dark): Clips (Find moments setup, language and quality chips), Style (AI hook
+  switch with one editable line per clip) and Results (3 clips with posters and captions) render; no console errors.
+- The captions of found moments are made at the Style step ("Create" needs them first). A job started without that
+  step has no captions; the app does it, and this is how the first real try showed it.
+
+### Files changed
+- `CLAUDE.md` (roadmap, status), `REFERENCE_EXPLANATION.md` (this report). No code changed after the WIP commit.
+
+### Design decisions
+- The models were moved from the test folder into the real work folder `F:\OwnClipping\Data\models` (same
+  size and SHA-256 checks) and the folder got the `.ownclipping-work` marker, so the app uses it and does not download again.
+- `F:\OwnClipping\TestScratch` was deleted. Nothing was written to `Videos\OwnClipping`, `F:\OwnClipping\Clips` or the real `jobs.db`.
+
+### How to test (step by step on the PC)
+1. Start the app (`scripts\start.ps1`). Paste a video link, choose "Find moments", pick the spoken language, press "Find moments".
+2. Tick moments, press "Next: Add a style", choose "Hook text", keep "AI hook text", tick the cold open, pick a caption style.
+3. Create the clips and open the results. Models are already in `F:\OwnClipping\Data\models`, so nothing is downloaded.
+
+### Known issues / limitations
+- **Urdu moments were all rejected by the final score.** Three real candidates were found and titled in Urdu, but the
+  second check lowered their scores (72, 65, 58 before; 33 to 36 after). It may be right for a calm talk, or the
+  check may be too hard on Urdu or mixed-language speech. Not changed, because it needs a decision and better Urdu test videos (clips with laughter, anger or a story).
+- The moment search is not deterministic: two runs on the same transcript gave 9 and 5 moments.
+- Result cards show the moment length (0:01:06, 0:00:44), not the clip length with the cold open (68.8 s, 47.2 s).
+- Language "Auto" can call Urdu Hindi (Devanagari); the screen says to pick the language if it is wrong.
+- The Urdu clips with an AI hook and cold open were not made, because no Urdu moment was found.
+
+### Suggested commit message
+```
+feat: find moments - local transcript and model pick self-contained clips, AI hook text and cold open
+
+Real run finished after a power cut: English link (43 min) and Urdu files searched, three clips made
+with hook text, cold open and word-highlight captions. Models checked by size and SHA-256.
+```
+
 ## Task 10: storage on drive F and graphics card speed-up  (2026-12-04)
 
 ### Summary

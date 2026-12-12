@@ -219,7 +219,7 @@ deleted at the end of the task. Never write to the real `F:\OwnClipping\Clips` o
 | 8 | Captions: faster-whisper, editor, caption styles, .srt | ✅ |
 | 9 | Polish + testing: edge cases, long videos, live streams, README | ✅ |
 | 10 | Storage on drive F, graphics card speed-up for captions (export stays on the processor) | ✅ |
-| 11 | Find moments: local transcript + local model pick self-contained clips; AI hook and cold open | 🟡 |
+| 11 | Find moments: local transcript + local model pick self-contained clips; AI hook and cold open | ✅ |
 
 Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
@@ -227,9 +227,10 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** Task 11: code is built; still open are the full real run (English link and an Urdu local file, real
-clips, browser check), the task report and removing `F:\OwnClipping\TestScratch`.
-**Last completed work:** Task 11 Find moments, backend and screens, with AI hook text and cold open (2026-12-04).
+**Current task:** none; Task 11 is done. Open: Urdu moments were all rejected by the final score (see the Task 11
+report), which needs a decision and better Urdu test videos.
+**Last completed work:** Task 11 Find moments, real run finished after a power cut (2026-12-12): English link and
+Urdu files searched, clips made with AI hook, cold open and captions; models are in `F:\OwnClipping\Data\models`.
 **Overall state:** The app is complete and runs. Frontend and backend lint, type-check, tests, build and
 `story:build` pass. Export still uses the processor. Open limitations are listed in README.md.
 
