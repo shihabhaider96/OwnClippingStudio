@@ -30,6 +30,7 @@ function makeJob(status: client.JobStatus, clipIndex: number | null = null): cli
       position,
       start: 0,
       end: 30,
+      lengthSeconds: 30,
       status: status === 'done' ? ('done' as const) : ('queued' as const),
       step: null,
       progress: 0,

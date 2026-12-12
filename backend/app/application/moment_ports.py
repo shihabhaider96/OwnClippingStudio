@@ -10,7 +10,7 @@ from typing import Any, Protocol
 
 from app.application.job_ports import CancelToken, ProgressCallback
 from app.domain.captions import CaptionWord
-from app.domain.moment_job import MomentSession, Rates, Transcript, TranscriptKey
+from app.domain.moment_job import MomentSession, Rates, SearchWork, Transcript, TranscriptKey
 from app.domain.moment_signals import SoundSecond
 
 
@@ -35,6 +35,16 @@ class TranscriptRepository(Protocol):
 
     def save(self, transcript: Transcript) -> None:
         """Insert or replace a transcript."""
+
+
+class ResultRepository(Protocol):
+    """The finished results of searches, one per video, speech model and language choice."""
+
+    def get(self, key: TranscriptKey, version: int) -> SearchWork | None:
+        """The kept result made with prompts of this `version`, or `None`."""
+
+    def save(self, key: TranscriptKey, version: int, work: SearchWork) -> None:
+        """Keep a result, replacing an earlier one."""
 
 
 class RateRepository(Protocol):
@@ -159,8 +169,13 @@ class ModelSession(Protocol):
 class LanguageModel(Protocol):
     """Runs the local language model."""
 
-    def open(self, paths: ModelPaths, cancel: CancelToken) -> AbstractContextManager[ModelSession]:
-        """Load the model (on the graphics card when there is room, else on the processor)."""
+    def open(
+        self, paths: ModelPaths, cancel: CancelToken, variation: int = 0
+    ) -> AbstractContextManager[ModelSession]:
+        """Load the model (on the graphics card when there is room, else on the processor).
+
+        Variation 0 answers the same every time; "Search again" asks for another one.
+        """
 
 
 class ReplaySource(Protocol):

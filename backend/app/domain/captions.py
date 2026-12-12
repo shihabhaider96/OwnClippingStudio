@@ -51,6 +51,8 @@ class ClipCaptions:
 
     clip_number: int
     lines: tuple[CaptionLine, ...]
+    # Offensive words (normalised spelling) the person chose to show in this clip.
+    unmasked: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +67,10 @@ class Captions:
         """The lines of one clip, empty when it has none."""
         return next((clip.lines for clip in self.clips if clip.clip_number == clip_number), ())
 
+    def unmasked_of(self, clip_number: int) -> tuple[str, ...]:
+        """The offensive words shown on purpose in one clip."""
+        return next((clip.unmasked for clip in self.clips if clip.clip_number == clip_number), ())
+
     def has_clip(self, clip_number: int) -> bool:
         """True when this clip was transcribed or typed (even when no words were found)."""
         return any(clip.clip_number == clip_number for clip in self.clips)
@@ -72,7 +78,17 @@ class Captions:
     def with_lines(self, clip_number: int, lines: Sequence[CaptionLine]) -> Captions:
         """Replace the lines of one clip, adding the clip in order when it has no entry yet."""
         others = [clip for clip in self.clips if clip.clip_number != clip_number]
-        updated = [*others, ClipCaptions(clip_number, tuple(lines))]
+        updated = [*others, ClipCaptions(clip_number, tuple(lines), self.unmasked_of(clip_number))]
+        return replace(self, clips=tuple(sorted(updated, key=lambda clip: clip.clip_number)))
+
+    def with_unmasked(self, clip_number: int, word: str, show: bool) -> Captions:
+        """Show (or mask again) one offensive word in one clip."""
+        shown = {w for w in self.unmasked_of(clip_number) if w != word}
+        if show:
+            shown.add(word)
+        others = [clip for clip in self.clips if clip.clip_number != clip_number]
+        lines = self.lines_of(clip_number)
+        updated = [*others, ClipCaptions(clip_number, lines, tuple(sorted(shown)))]
         return replace(self, clips=tuple(sorted(updated, key=lambda clip: clip.clip_number)))
 
 

@@ -39,6 +39,8 @@ export interface Moment {
   firstWords: string
   selected: boolean
   hasColdOpen: boolean
+  /** Below the score limit: shown only because the list would be empty, or on "Show more". */
+  lowConfidence: boolean
 }
 
 /** How far a running search is; `percent` is 0 to 100. */
@@ -74,6 +76,8 @@ export interface MomentsData {
   downloads: MomentDownload[]
   /** The graphics card is used. */
   onCard: boolean
+  /** "Show more moments" lowers the score limit. */
+  showMore: boolean
 }
 
 /** A sentence of the searched video: where a moment may start and end. */
@@ -106,6 +110,7 @@ interface MomentDto {
   first_words: string
   selected: boolean
   has_cold_open: boolean
+  lower_confidence: boolean
 }
 
 /** The answer of the moment routes (snake_case). */
@@ -121,6 +126,7 @@ export interface MomentsDto {
   estimate_seconds: number
   downloads: { name: MomentDownload['name']; size_bytes: number }[]
   on_card: boolean
+  show_more: boolean
 }
 
 /** Converts one moment into the UI shape. */
@@ -130,9 +136,10 @@ function momentFromDto(dto: MomentDto): Moment {
     end_ms: endMs,
     first_words: firstWords,
     has_cold_open: hasColdOpen,
+    lower_confidence: lowConfidence,
     ...rest
   } = dto
-  return { ...rest, startMs, endMs, firstWords, hasColdOpen }
+  return { ...rest, startMs, endMs, firstWords, hasColdOpen, lowConfidence }
 }
 
 /** Converts the backend shape into the UI shape. */
@@ -149,6 +156,7 @@ function fromDto(dto: MomentsDto): MomentsData {
     estimateSeconds: dto.estimate_seconds,
     downloads: dto.downloads.map((item) => ({ name: item.name, sizeBytes: item.size_bytes })),
     onCard: dto.on_card,
+    showMore: dto.show_more,
   }
 }
 
@@ -169,13 +177,22 @@ export function fetchMoments(
   return request('GET', text ? `?${text}` : '')
 }
 
-/** Starts a search; `allowDownload` is the person's agreement to fetch missing models. */
+/**
+ * Starts a search; `allowDownload` is the person's agreement to fetch missing models. The same
+ * video gives the same moments again; `fresh` ("Search again") asks for new ones on purpose.
+ */
 export function findMoments(
   language: CaptionLanguage,
   quality: CaptionQuality,
   allowDownload: boolean,
+  fresh = false,
 ): Promise<MomentsData> {
-  return request('POST', '/find', { language, quality, allow_download: allowDownload })
+  return request('POST', '/find', { language, quality, allow_download: allowDownload, fresh })
+}
+
+/** Lowers (or restores) the score limit of the list. */
+export function showMoreMoments(enabled: boolean): Promise<MomentsData> {
+  return request('PUT', '/show-more', { enabled })
 }
 
 /** Stops the search; what was transcribed is kept. */

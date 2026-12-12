@@ -31,6 +31,8 @@ const emit = defineEmits<{
   (e: 'choose', value: { language?: CaptionLanguage; quality?: CaptionQuality }): void
   /** "Find moments". */
   (e: 'find'): void
+  /** "Search again": other moments on purpose. */
+  (e: 'again'): void
   /** "Stop". */
   (e: 'cancel'): void
 }>()
@@ -58,6 +60,8 @@ const minutes = computed(() => estimateMinutes(props.data?.estimateSeconds ?? 0)
 const betterAdvised = computed(
   () => recommendsBetter(props.language) || recommendsBetter(props.data?.spoken ?? null),
 )
+/** Auto heard Hindi: Urdu and Hindi sound alike, and Urdu script needs Urdu chosen. */
+const maybeUrdu = computed(() => props.language === 'auto' && props.data?.spoken === 'hi')
 const foundNothing = computed(
   () => props.data?.status === 'done' && props.data.moments.length === 0,
 )
@@ -110,6 +114,7 @@ const foundNothing = computed(
           :model-value="quality"
           @update:model-value="emit('choose', { quality: $event })"
         />
+        <InfoHint v-if="maybeUrdu">{{ t('moments.search.maybeUrdu') }}</InfoHint>
         <InfoHint v-if="betterAdvised" :tone="quality === 'better' ? 'info' : 'warning'">
           {{ t('moments.search.betterAdvised') }}
         </InfoHint>
@@ -125,7 +130,10 @@ const foundNothing = computed(
         {{ t('moments.search.nothing') }}
       </InfoHint>
       <div class="moment-search__start">
-        <SecondaryButton :disabled="!data || starting" @click="emit('find')">
+        <SecondaryButton
+          :disabled="!data || starting"
+          @click="data?.status === 'done' ? emit('again') : emit('find')"
+        >
           {{ data?.status === 'done' ? t('moments.search.again') : t('moments.search.find') }}
         </SecondaryButton>
         <p v-if="data" class="moment-search__note">

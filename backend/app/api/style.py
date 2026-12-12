@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from app.api.clip_settings import MomentRepoDep, SettingsRepoDep
-from app.api.jobs import CaptionRepoDep, RuntimeDep, StyleRepoDep
+from app.api.jobs import CaptionRepoDep, RuntimeDep, StyleRepoDep, get_app_settings_repository
 from app.api.schemas import (
     CurrentStyleResponse,
     ErrorBody,
@@ -20,6 +20,7 @@ from app.api.schemas import (
     StyleModel,
 )
 from app.api.source import RepositoryDep
+from app.application.job_ports import AppSettingsRepository
 from app.application.style_preview import StylePreviewService
 from app.application.style_use_cases import GetStyle, SaveStyle, StartStylePreview
 from app.domain.clip_style import StyleError, StyleErrorCode
@@ -74,11 +75,12 @@ def start_preview(
     previews: PreviewsDep,
     captions: CaptionRepoDep,
     moments: MomentRepoDep,
+    app_settings: Annotated[AppSettingsRepository, Depends(get_app_settings_repository)],
 ) -> PreviewResponse:
     """Render a preview in the background; an earlier preview still being made is cancelled."""
-    state = StartStylePreview(sources, clip_settings, previews, captions, moments).execute(
-        body.style.to_domain(), body.part, body.sample_text
-    )
+    state = StartStylePreview(
+        sources, clip_settings, previews, captions, moments, app_settings
+    ).execute(body.style.to_domain(), body.part, body.sample_text)
     return PreviewResponse.from_domain(state)
 
 

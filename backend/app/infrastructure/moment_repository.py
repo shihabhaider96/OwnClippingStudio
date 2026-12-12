@@ -74,6 +74,8 @@ def session_to_json(session: MomentSession) -> str:
             "revision": session.revision,
             "work": asdict(session.work),
             "moments": [asdict(moment) for moment in session.moments],
+            "show_more": session.show_more,
+            "variation": session.variation,
         },
         ensure_ascii=False,
     )
@@ -91,6 +93,8 @@ def session_from_json(document: str) -> MomentSession:
         revision=data["revision"],
         work=_work(data["work"]),
         moments=tuple(_moment(m) for m in data["moments"]),
+        show_more=data.get("show_more", False),
+        variation=data.get("variation", 0),
     )
 
 
@@ -188,6 +192,34 @@ class SqliteTranscriptRepository(_Store):
                 transcript.pieces_done,
                 json.dumps(words, ensure_ascii=False),
                 json.dumps(sound),
+                _now(),
+            ),
+        )
+
+
+class SqliteResultRepository(_Store):
+    """Finished results, so that the same video gives the same moments."""
+
+    def get(self, key: TranscriptKey, version: int) -> SearchWork | None:
+        """The kept result made with prompts of this version, or `None`."""
+        rows = self._rows(
+            "SELECT work FROM moment_results "
+            "WHERE video = ? AND quality = ? AND language = ? AND version = ?",
+            (key.video, key.quality.value, key.language.value, version),
+        )
+        return _work(json.loads(rows[0]["work"])) if rows else None
+
+    def save(self, key: TranscriptKey, version: int, work: SearchWork) -> None:
+        """Keep a result, replacing an earlier one."""
+        self._write(
+            "INSERT OR REPLACE INTO moment_results (video, quality, language, version, work, "
+            "updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                key.video,
+                key.quality.value,
+                key.language.value,
+                version,
+                json.dumps(asdict(work), ensure_ascii=False),
                 _now(),
             ),
         )

@@ -37,9 +37,14 @@ SOUND_WEIGHT = 0.2
 REPLAY_WEIGHT = 0.2
 # What the list shows and pre-selects.
 MIN_SHOWN_SCORE = 55
+# "Show more moments" lowers the limit to this.
+LOWERED_SHOWN_SCORE = 35
 PRESELECT_SCORE = 70
 MAX_SHOWN = 20
 MAX_PRESELECTED = 10
+# When nothing reaches the limit the list is never empty: this many of the best candidates follow
+# as "possible" moments, which are never pre-selected.
+MAX_POSSIBLE = 5
 
 
 class MomentCategory(StrEnum):
@@ -87,6 +92,8 @@ class Moment:
     # and the line a cold open plays: `None` when the moment already starts with it.
     cold_open: tuple[int, int] | None = None
     selected: bool = False
+    # Below the score limit: only listed because nothing reached it.
+    lower_confidence: bool = False
 
     @property
     def length_ms(self) -> int:
@@ -234,16 +241,53 @@ def combined_score(model: int, sound: float | None, replay: float | None) -> int
     return round(min(100.0, max(0.0, sum(value * weight for value, weight in parts) / total)))
 
 
-def rank(moments: Sequence[Moment]) -> list[Moment]:
-    """The list that is shown: strong enough, barely overlapping, best first, best pre-selected."""
+def _spread(ordered: Sequence[Moment], wanted: int) -> list[Moment]:
+    """The first `wanted` of `ordered` that barely overlap each other."""
     kept: list[Moment] = []
-    for moment in sorted(moments, key=lambda m: (-m.score, m.start_ms)):
-        if moment.score < MIN_SHOWN_SCORE or len(kept) == MAX_SHOWN:
-            continue
+    for moment in ordered:
+        if len(kept) == wanted:
+            break
         span = (moment.start_ms, moment.end_ms)
         if all(overlap_share(span, (o.start_ms, o.end_ms)) <= KEPT_OVERLAP for o in kept):
             kept.append(moment)
+    return kept
+
+
+def rank(moments: Sequence[Moment], *, show_more: bool = False) -> list[Moment]:
+    """The list that is shown: strong enough, barely overlapping, best first, best pre-selected.
+
+    `show_more` lowers the score limit. When nothing reaches the limit, the best few candidates
+    below it are listed instead, marked `lower_confidence` and not pre-selected, so the person
+    never faces an empty list.
+    """
+    limit = LOWERED_SHOWN_SCORE if show_more else MIN_SHOWN_SCORE
+    ordered = sorted(moments, key=lambda m: (-m.score, m.start_ms))
+    strong = _spread([m for m in ordered if m.score >= limit], MAX_SHOWN)
+    if not strong:
+        possible = _spread(ordered, MAX_POSSIBLE)
+        return [replace(moment, selected=False, lower_confidence=True) for moment in possible]
     return [
-        replace(moment, selected=number < MAX_PRESELECTED and moment.score >= PRESELECT_SCORE)
-        for number, moment in enumerate(kept)
+        replace(
+            moment,
+            selected=number < MAX_PRESELECTED and moment.score >= PRESELECT_SCORE,
+            lower_confidence=False,
+        )
+        for number, moment in enumerate(strong)
     ]
+
+
+def reranked(
+    shown: Sequence[Moment], moments: Sequence[Moment], *, show_more: bool
+) -> list[Moment]:
+    """`rank(moments)` that keeps what the person did to moments that are still listed.
+
+    The ticks and the edited hooks and ranges of `shown` survive a change of the limit.
+    """
+    earlier = {moment.id: moment for moment in shown}
+    result: list[Moment] = []
+    for moment in rank(moments, show_more=show_more):
+        before = earlier.get(moment.id)
+        result.append(
+            moment if before is None else replace(before, lower_confidence=moment.lower_confidence)
+        )
+    return result

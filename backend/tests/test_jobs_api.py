@@ -152,10 +152,10 @@ def test_many_clips_use_one_full_download(client: TestClient, app: FastAPI) -> N
 def test_keep_downloads_setting_defaults_off_and_forces_a_full_download(
     client: TestClient, app: FastAPI
 ) -> None:
-    assert client.get("/api/app-settings").json() == {"keep_downloads": False}
-    assert client.put("/api/app-settings", json={"keep_downloads": True}).json() == {
-        "keep_downloads": True
-    }
+    defaults = {"keep_downloads": False, "my_language": "auto", "hide_bad_words": True}
+    assert client.get("/api/app-settings").json() == defaults
+    changed = client.put("/api/app-settings", json={"keep_downloads": True}).json()
+    assert changed == {**defaults, "keep_downloads": True}
     prepare(client)
     started = client.post("/api/jobs").json()
     assert started["download_mode"] == "full" and started["keep_downloads"] is True
@@ -195,3 +195,37 @@ def test_cancel_a_waiting_job(client: TestClient, app: FastAPI) -> None:
     assert cancelled["status"] == "cancelled"
     assert {clip["status"] for clip in cancelled["clips"]} == {"cancelled"}
     assert client.post("/api/jobs").status_code == 201  # a new job may start now
+
+
+def test_the_language_and_the_masking_are_remembered_and_changed_one_by_one(
+    client: TestClient,
+) -> None:
+    changed = client.put("/api/app-settings", json={"my_language": "ur"}).json()
+    assert changed == {"keep_downloads": False, "my_language": "ur", "hide_bad_words": True}
+    off = client.put("/api/app-settings", json={"hide_bad_words": False}).json()
+    assert (off["my_language"], off["hide_bad_words"]) == ("ur", False)
+    assert client.get("/api/app-settings").json() == off
+    assert client.put("/api/app-settings", json={"my_language": "klingon"}).status_code == 422
+
+
+def test_a_finished_clip_reports_its_real_length(client: TestClient, app: FastAPI) -> None:
+    source_id = prepare(client)
+    style = {
+        "source_id": source_id,
+        "intro": "title_card",
+        "outro": "none",
+        "intro_text": "",
+        "outro_text": "",
+    }
+    assert client.put("/api/style", json=style).status_code == 200
+    job = client.post("/api/jobs").json()
+    wait_idle(app)
+    clips = client.get(f"/api/jobs/{job['id']}").json()["clips"]
+    # The title card adds to the 30 seconds of the clip.
+    assert all(clip["length_seconds"] > 30 for clip in clips)
+    plain = client.put("/api/style", json={**style, "intro": "none"})
+    assert plain.status_code == 200
+    job = client.post("/api/jobs").json()
+    wait_idle(app)
+    clips = client.get(f"/api/jobs/{job['id']}").json()["clips"]
+    assert [clip["length_seconds"] for clip in clips] == [30.0, 30.0]

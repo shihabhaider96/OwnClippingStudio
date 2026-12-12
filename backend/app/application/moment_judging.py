@@ -221,7 +221,9 @@ def review_candidates(
             REVIEW_SYSTEM,
             review_prompt(material.sentences, candidate),
             REVIEW_SCHEMA,
-            lambda answer, shown=shown: parse_review(answer, shown),  # type: ignore[misc]
+            lambda answer, shown=shown, first=candidate.score: parse_review(  # type: ignore[misc]
+                answer, shown, first
+            ),
             cancel,
         )
         moment = _checked(material, candidate, review)
@@ -232,6 +234,6 @@ def review_candidates(
     return work
 
 
-def result(work: SearchWork) -> tuple[Moment, ...]:
+def result(work: SearchWork, *, show_more: bool = False) -> tuple[Moment, ...]:
     """The shown list of a finished search."""
-    return tuple(rank(work.checked))
+    return tuple(rank(work.checked, show_more=show_more))

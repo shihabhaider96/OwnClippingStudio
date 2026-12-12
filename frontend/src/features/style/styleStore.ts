@@ -15,6 +15,7 @@ import {
   type PreviewState,
   type StyleData,
 } from '@/core/api/styleClient'
+import { useAppSettingsStore } from '@/features/app-settings/appSettingsStore'
 import { useCaptionStore } from '@/features/captions/captionStore'
 import { useClipSettingsStore } from '@/features/clip-settings/clipSettingsStore'
 import { useMomentsStore } from '@/features/moments/momentsStore'
@@ -54,6 +55,7 @@ export type PreviewPhase = 'idle' | 'preparing' | 'waiting' | 'failed'
  */
 export const useStyleStore = defineStore('style', () => {
   const sourceStore = useSourceStore()
+  const appSettings = useAppSettingsStore()
   const clipSettings = useClipSettingsStore()
   const captionStore = useCaptionStore()
   const momentsStore = useMomentsStore()
@@ -162,7 +164,11 @@ export const useStyleStore = defineStore('style', () => {
     loadedForSource = sourceId
     try {
       const saved = await fetchStyle()
+      await appSettings.load()
       if (loadedForSource !== sourceId) return
+      if (!saved || saved.sourceId !== sourceId) {
+        captions.value = { ...captions.value, language: appSettings.myLanguage }
+      }
       if (saved && saved.sourceId === sourceId) {
         intro.value = saved.intro
         outro.value = saved.outro

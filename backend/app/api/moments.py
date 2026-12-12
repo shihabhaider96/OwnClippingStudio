@@ -10,16 +10,18 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.api.clip_settings import SettingsRepoDep
-from app.api.jobs import RuntimeDep, StyleRepoDep
+from app.api.jobs import RuntimeDep, StyleRepoDep, get_app_settings_repository
 from app.api.moment_schemas import (
     FindMomentsBody,
     MomentEditBody,
     MomentsResponse,
     SelectMomentsBody,
     SentencesResponse,
+    ShowMoreBody,
 )
 from app.api.schemas import ErrorBody, ErrorResponse
 from app.api.source import RepositoryDep
+from app.application.job_ports import AppSettingsRepository
 from app.application.moment_use_cases import MomentActions
 from app.domain.caption_settings import CaptionLanguage, CaptionQuality
 from app.domain.clip_style import ClipStyle
@@ -52,13 +54,16 @@ def get_moment_actions(
     styles: StyleRepoDep,
     clip_settings: SettingsRepoDep,
     runtime: RuntimeDep,
+    app_settings: Annotated[AppSettingsRepository, Depends(get_app_settings_repository)],
 ) -> MomentActions:
     """The use cases around the app's search, folders and stores."""
 
     def defaults(source_id: str) -> tuple[CaptionLanguage, CaptionQuality]:
-        """A video starts with the language and quality chosen for its captions."""
-        chosen = (styles.current(source_id) or ClipStyle()).captions
-        return chosen.language, chosen.quality
+        """A video starts with its captions' choices, or "My videos are usually in"."""
+        saved = styles.current(source_id)
+        if saved is None:
+            return CaptionLanguage(app_settings.my_language()), ClipStyle().captions.quality
+        return saved.captions.language, saved.captions.quality
 
     return MomentActions(
         sources, runtime.moments, runtime.folders, runtime.disk, runtime.previews, defaults
@@ -81,7 +86,9 @@ def read_moments(
 @router.post("/find", response_model=MomentsResponse, status_code=202)
 def find_moments(body: FindMomentsBody, actions: ActionsDep) -> MomentsResponse:
     """Search the current video in the background."""
-    view = actions.find(body.language, body.quality, allow_download=body.allow_download)
+    view = actions.find(
+        body.language, body.quality, allow_download=body.allow_download, fresh=body.fresh
+    )
     return MomentsResponse.from_domain(view)
 
 
@@ -89,6 +96,12 @@ def find_moments(body: FindMomentsBody, actions: ActionsDep) -> MomentsResponse:
 def cancel_search(actions: ActionsDep) -> MomentsResponse:
     """Stop the search; what was transcribed is kept for the next try."""
     return MomentsResponse.from_domain(actions.cancel())
+
+
+@router.put("/show-more", response_model=MomentsResponse)
+def show_more_moments(body: ShowMoreBody, actions: ActionsDep) -> MomentsResponse:
+    """Lower the score limit of the list, or put it back."""
+    return MomentsResponse.from_domain(actions.show_more(body.enabled))
 
 
 @router.post("/select", response_model=MomentsResponse)

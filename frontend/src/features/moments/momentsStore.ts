@@ -12,12 +12,14 @@ import {
   followSearch,
   isSearching,
   selectMoments,
+  showMoreMoments,
   type Moment,
   type MomentCategory,
   type MomentChange,
   type MomentSentence,
   type MomentsData,
 } from '@/core/api/momentClient'
+import { useAppSettingsStore } from '@/features/app-settings/appSettingsStore'
 import { useSourceStore } from '@/features/source/sourceStore'
 import { recommendsBetter } from './momentText'
 
@@ -56,6 +58,7 @@ export interface PlayRequest {
  */
 export const useMomentsStore = defineStore('moments', () => {
   const sourceStore = useSourceStore()
+  const appSettings = useAppSettingsStore()
 
   const data = ref<MomentsData | null>(null)
   /** The choices shown on the screen; a search starts with them. */
@@ -87,6 +90,8 @@ export const useMomentsStore = defineStore('moments', () => {
       ? moments.value
       : moments.value.filter((moment) => moment.category === filter.value),
   )
+  /** How many moments reach the score limit (the others are only possible ones). */
+  const strongCount = computed(() => moments.value.filter((moment) => !moment.lowConfidence).length)
   const revision = computed(() => data.value?.revision ?? 0)
 
   let stopFollowing: (() => void) | null = null
@@ -96,6 +101,8 @@ export const useMomentsStore = defineStore('moments', () => {
   /** The changes still on their way, so they reach the backend in order. */
   let queue: Promise<unknown> = Promise.resolve()
   let playCounter = 0
+  /** True when the open download question belongs to a "Search again". */
+  let askedFresh = false
 
   /** Closes the progress stream; the search itself keeps running in the backend. */
   function unfollow(): void {
@@ -151,6 +158,12 @@ export const useMomentsStore = defineStore('moments', () => {
     await queue
   }
 
+  /** A video never searched starts with "My videos are usually in" (when that is not Auto). */
+  async function preferredLanguage(backendChoice: CaptionLanguage): Promise<CaptionLanguage> {
+    await appSettings.load()
+    return appSettings.myLanguage === 'auto' ? backendChoice : appSettings.myLanguage
+  }
+
   /** Loads the moments of the current video once. */
   async function ensureLoaded(): Promise<void> {
     const current = sourceStore.source
@@ -162,10 +175,12 @@ export const useMomentsStore = defineStore('moments', () => {
       loadedForSource = null
       return
     }
-    language.value = now.language
+    language.value = now.status === null ? await preferredLanguage(now.language) : now.language
     quality.value = now.quality
     // A new search of an Urdu or Hindi video starts with the better speech model.
-    if (now.status === null && recommendsBetter(now.language) && now.quality !== 'better') {
+    if (now.status === null && language.value !== now.language) {
+      await choose({ language: language.value })
+    } else if (now.status === null && recommendsBetter(now.language) && now.quality !== 'better') {
       await choose({ quality: 'better' })
     }
   }
@@ -205,8 +220,9 @@ export const useMomentsStore = defineStore('moments', () => {
   }
 
   /** "Find moments": asks first when models have to be downloaded. */
-  async function find(allowDownload = false): Promise<void> {
+  async function find(allowDownload = false, fresh = false): Promise<void> {
     if (!allowDownload && (data.value?.downloads.length ?? 0) > 0) {
+      askedFresh = fresh
       asking.value = true
       return
     }
@@ -216,10 +232,25 @@ export const useMomentsStore = defineStore('moments', () => {
     filter.value = 'all'
     try {
       const asked = [language.value, quality.value] as const
-      await send(() => findMoments(...asked, allowDownload))
+      await send(() => findMoments(...asked, allowDownload, fresh))
     } finally {
       starting.value = false
     }
+  }
+
+  /** "Search again": new moments on purpose (a plain search gives the same ones as before). */
+  function searchAgain(allowDownload = false): Promise<void> {
+    return find(allowDownload, true)
+  }
+
+  /** The person agreed to the download: the search the question was about starts. */
+  function confirmDownload(): Promise<void> {
+    return find(true, askedFresh)
+  }
+
+  /** Lowers or restores the score limit of the list ("Show more moments"). */
+  function showMore(enabled: boolean): Promise<boolean> {
+    return send(() => showMoreMoments(enabled))
   }
 
   /** The person does not want the download. */
@@ -292,11 +323,15 @@ export const useMomentsStore = defineStore('moments', () => {
     clips,
     categories,
     shown,
+    strongCount,
     revision,
     ensureLoaded,
     settled,
     choose,
     find,
+    searchAgain,
+    confirmDownload,
+    showMore,
     declineDownload,
     cancel,
     toggle,

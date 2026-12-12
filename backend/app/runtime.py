@@ -33,6 +33,7 @@ from app.infrastructure.moment_models import MomentModelStore
 from app.infrastructure.moment_repository import (
     SqliteMomentRepository,
     SqliteRateRepository,
+    SqliteResultRepository,
     SqliteTranscriptRepository,
 )
 from app.infrastructure.recordings import WavRecordings
@@ -121,6 +122,7 @@ def build_runtime(settings: Settings) -> Runtime:
             language_model=LlamaLanguageModel(lambda: folders.temp, graphics.language_model_on_gpu),
             replays=YtDlpMetadataReader(),
             rates=SqliteRateRepository(settings.db_path),
+            results=SqliteResultRepository(settings.db_path),
             on_card=graphics.language_model_on_gpu,
         ),
         slot,

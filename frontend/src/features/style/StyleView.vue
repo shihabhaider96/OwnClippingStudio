@@ -223,6 +223,8 @@ async function createWithoutCaptions(): Promise<void> {
           :clips="captions.data?.clips ?? []"
           :error="captions.error"
           :save="captions.edit"
+          :hide-bad-words="captions.data?.hideBadWords"
+          :uncensor="captions.uncensor"
           @close="editing = false"
         />
         <ConfirmDialog

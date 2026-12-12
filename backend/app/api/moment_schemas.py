@@ -29,6 +29,8 @@ class MomentModel(BaseModel):
     first_words: str
     selected: bool
     has_cold_open: bool
+    # Listed only because nothing reached the score limit.
+    lower_confidence: bool
 
     @classmethod
     def from_domain(cls, moment: Moment) -> MomentModel:
@@ -46,6 +48,7 @@ class MomentModel(BaseModel):
             first_words=moment.first_words,
             selected=moment.selected,
             has_cold_open=moment.cold_open is not None,
+            lower_confidence=moment.lower_confidence,
         )
 
 
@@ -78,6 +81,7 @@ class MomentsResponse(BaseModel):
     estimate_seconds: int
     downloads: list[DownloadModel]
     on_card: bool
+    show_more: bool
 
     @classmethod
     def from_domain(cls, view: MomentsView) -> MomentsResponse:
@@ -97,6 +101,7 @@ class MomentsResponse(BaseModel):
             estimate_seconds=view.estimate_seconds,
             downloads=[DownloadModel(name=d.name, size_bytes=d.size) for d in view.downloads],
             on_card=view.on_card,
+            show_more=view.show_more,
         )
 
 
@@ -107,6 +112,14 @@ class FindMomentsBody(BaseModel):
     quality: CaptionQuality
     # The person agreed to download the missing models.
     allow_download: bool = False
+    # "Search again": ignore the kept result and ask the model for another variation.
+    fresh: bool = False
+
+
+class ShowMoreBody(BaseModel):
+    """Body of `PUT /api/moments/show-more`."""
+
+    enabled: bool
 
 
 class MomentEditBody(BaseModel):

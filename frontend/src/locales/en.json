@@ -472,7 +472,11 @@
       "start": "Appears at",
       "save": "Save caption",
       "delete": "Delete caption",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "badWords": "Masked words",
+      "badWordsHint": "These words are hidden in the clip and the .srt. Choose a word to show it.",
+      "show": "Show {word}",
+      "hide": "Hide {word}"
     },
     "missingDialog": {
       "title": "No captions yet",
@@ -744,6 +748,14 @@
         "libraries_missing": "Uses the processor: the CUDA libraries are missing. Start the app again with scripts/start.ps1.",
         "check_failed": "Uses the processor: the card could not be checked"
       }
+    },
+    "preferences": {
+      "title": "My videos",
+      "language": "My videos are usually in",
+      "languageHint": "Find moments and captions start with this language. Auto listens and decides.",
+      "hideBadWords": "Hide bad words in captions",
+      "hideBadWordsHint": "Masks offensive words, like f***, in the clip and the .srt. You can show a word in the caption editor.",
+      "failed": "The setting could not be saved. Try again."
     }
   },
   "moments": {
@@ -764,7 +776,8 @@
       "percent": "{percent}% done",
       "keepWorking": "You can leave this screen. The search goes on and continues after a restart.",
       "stopped": "Stopped. What was already heard is kept for the next search.",
-      "nothing": "No moment was strong enough. Try Better caption quality, or use Auto split or Manual."
+      "nothing": "No moment was found. Try Better caption quality, or use Auto split or Manual.",
+      "maybeUrdu": "Is this Urdu? Choose Urdu for Urdu script."
     },
     "stages": {
       "waiting": "Waiting for the running work to finish…",
@@ -826,7 +839,11 @@
       "filter": "Show category",
       "all": "All",
       "selectAll": "Select all",
-      "selectNone": "Select none"
+      "selectNone": "Select none",
+      "possibleTitle": "Possible moments (lower confidence)",
+      "possibleDescription": "None was clearly strong, so these are the best guesses. Check each one before you use it.",
+      "showMore": "Show more moments",
+      "showMoreHint": "Lowers the score limit, so weaker moments are listed too."
     },
     "card": {
       "use": "Use as a clip: {title}",

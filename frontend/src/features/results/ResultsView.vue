@@ -208,7 +208,7 @@ function makeMore(): void {
             :range-label="rangeOf(clip)"
             :status="listStatus(clip.status)"
             :status-label="rowStatusText(clip)"
-            :duration-seconds="clip.end - clip.start"
+            :duration-seconds="clip.lengthSeconds"
           />
         </AppCard>
       </template>
@@ -259,7 +259,7 @@ function makeMore(): void {
             <ClipCard
               :title="t('results.clip', { number: clip.position })"
               :detail="detailOf(clip)"
-              :duration-seconds="clip.end - clip.start"
+              :duration-seconds="clip.lengthSeconds"
               :state="cardState(clip)"
               :status-label="cardStatus(clip)"
               :thumbnail-src="

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.domain.clip_settings import ClipRange
 from tests.job_fakes import FakeDisk
+from tests.moment_fakes import default_answer
 from tests.test_jobs_api import app, client, disk, prepare, wait_idle
 from tests.test_style_api import finished
 
@@ -233,3 +234,96 @@ def test_folders_stay_put_while_a_video_is_searched(
     assert code(client.patch("/api/moments/x", json={"selected": True})) == "moments_running"
     stopped = client.post("/api/moments/cancel").json()
     assert stopped["status"] == "cancelled"
+
+
+def fake_model(app: FastAPI) -> Any:
+    """The fake language model of the app under test."""
+    return app.state.runtime.moments.tools.language_model
+
+
+def low_scores(system: str, user: str) -> str:
+    """Judge every proposal as weak (a score of 40), so that nothing reaches the limit."""
+    answer = json.loads(default_answer(system, user))
+    if "CLIP START" not in user:
+        answer["moments"][0]["score"] = 40
+    else:
+        answer["change"] = 0
+    return json.dumps(answer)
+
+
+def test_the_same_video_gives_the_same_moments_without_asking_the_model_again(
+    client: TestClient, app: FastAPI, found: dict[str, Any]
+) -> None:
+    model = fake_model(app)
+    asked = len(model.asked)
+    again = client.post("/api/moments/find", json=FIND)
+    assert again.status_code == 202 and again.json()["status"] == "done"
+    assert [m["id"] for m in again.json()["moments"]] == [m["id"] for m in found["moments"]]
+    assert len(model.asked) == asked and model.variations == [0]
+
+
+def test_a_kept_result_needs_no_download_consent(client: TestClient, found: dict[str, Any]) -> None:
+    shown = client.post("/api/moments/find", json={**FIND, "allow_download": False})
+    assert shown.status_code == 202 and shown.json()["status"] == "done"
+    assert [m["id"] for m in shown.json()["moments"]] == [m["id"] for m in found["moments"]]
+
+
+def test_search_again_asks_the_model_for_another_variation_on_purpose(
+    client: TestClient, app: FastAPI, found: dict[str, Any]
+) -> None:
+    model = fake_model(app)
+    assert client.post("/api/moments/find", json={**FIND, "fresh": True}).status_code == 202
+    assert app.state.runtime.moments.wait_until_idle(15)
+    assert model.variations[0] == 0 and model.variations[-1] > 0 and len(model.variations) == 2
+    again = client.get("/api/moments").json()
+    assert again["status"] == "done"
+    assert [m["id"] for m in again["moments"]] != [m["id"] for m in found["moments"]]
+    # The new result is the one that is kept now.
+    kept = client.post("/api/moments/find", json=FIND).json()
+    assert [m["id"] for m in kept["moments"]] == [m["id"] for m in again["moments"]]
+
+
+def test_a_changed_prompt_version_does_not_reuse_an_old_result(
+    client: TestClient, app: FastAPI, found: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.application.moment_use_cases.PROMPT_VERSION", 99)
+    client.post("/api/moments/find", json=FIND)
+    assert app.state.runtime.moments.wait_until_idle(15)
+    assert len(fake_model(app).asked) > 0 and len(fake_model(app).variations) == 2
+
+
+def test_the_list_is_never_empty_and_show_more_lowers_the_limit(
+    client: TestClient, app: FastAPI, source_id: str
+) -> None:
+    fake_model(app).answer = low_scores
+    body = search(client, app)
+    assert body["moments"] and body["show_more"] is False
+    assert all(m["lower_confidence"] and not m["selected"] for m in body["moments"])
+    more = client.put("/api/moments/show-more", json={"enabled": True}).json()
+    assert more["show_more"] is True and more["revision"] > body["revision"]
+    assert more["moments"] and not any(m["lower_confidence"] for m in more["moments"])
+    assert client.get("/api/moments").json()["show_more"] is True
+    back = client.put("/api/moments/show-more", json={"enabled": False}).json()
+    assert all(m["lower_confidence"] for m in back["moments"])
+
+
+def test_show_more_keeps_the_ticks_of_listed_moments(
+    client: TestClient, app: FastAPI, source_id: str
+) -> None:
+    fake_model(app).answer = low_scores
+    body = search(client, app)
+    target = body["moments"][0]["id"]
+    client.patch(f"/api/moments/{target}", json={"selected": True})
+    more = client.put("/api/moments/show-more", json={"enabled": True}).json()
+    assert next(m for m in more["moments"] if m["id"] == target)["selected"] is True
+
+
+def test_show_more_needs_a_finished_search(client: TestClient, source_id: str) -> None:
+    refused = client.put("/api/moments/show-more", json={"enabled": True})
+    assert (refused.status_code, code(refused)) == (404, "moment_not_found")
+
+
+def test_a_new_video_starts_with_my_language(client: TestClient, source_id: str) -> None:
+    assert client.get("/api/moments").json()["language"] == "auto"
+    client.put("/api/app-settings", json={"my_language": "ur"})
+    assert client.get("/api/moments").json()["language"] == "ur"

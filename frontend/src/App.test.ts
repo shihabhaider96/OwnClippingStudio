@@ -82,7 +82,11 @@ describe('App', () => {
     vi.spyOn(styleClient, 'fetchStyle').mockResolvedValue(null)
     vi.spyOn(styleClient, 'saveStyle').mockImplementation(async (data) => data)
     vi.spyOn(jobClient, 'startJob').mockResolvedValue(finishedJob)
-    vi.spyOn(jobClient, 'fetchAppSettings').mockResolvedValue({ keepDownloads: false })
+    vi.spyOn(jobClient, 'fetchAppSettings').mockResolvedValue({
+      keepDownloads: false,
+      myLanguage: 'auto',
+      hideBadWords: true,
+    })
     vi.spyOn(jobClient, 'fetchStorage').mockRejectedValue(new Error('not needed here'))
     vi.spyOn(jobClient, 'fetchJobHistory').mockResolvedValue([finishedJob])
     const { wrapper, router } = await mountAt('/source')

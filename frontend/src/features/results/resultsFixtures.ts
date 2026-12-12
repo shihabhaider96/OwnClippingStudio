@@ -10,6 +10,7 @@ export function makeClip(
     position,
     start: (position - 1) * 30,
     end: position * 30,
+    lengthSeconds: 30,
     status,
     step: status === 'running' ? 'creating' : null,
     progress: status === 'done' ? 1 : 0,

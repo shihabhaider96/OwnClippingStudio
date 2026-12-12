@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from app.application.job_ports import DiskSpace, JobFolders
-from app.application.moment_judging import first_words, short_hook
+from app.application.moment_judging import first_words, result, short_hook
 from app.application.moment_ports import Download, TranscriptRepository
 from app.application.moment_service import MomentService, rate_name, transcript_key
 from app.application.source_ports import SourceRepository
@@ -27,7 +28,8 @@ from app.domain.moment_job import (
     default_rates,
     estimate_seconds,
 )
-from app.domain.moments import MAX_ADJUSTED_MS, MIN_ADJUSTED_MS, Moment, cut_times
+from app.domain.moment_prompt import PROMPT_VERSION
+from app.domain.moments import MAX_ADJUSTED_MS, MIN_ADJUSTED_MS, Moment, cut_times, reranked
 from app.domain.sentences import Sentence, split_sentences
 from app.domain.source import Source, SourceKind
 
@@ -56,6 +58,8 @@ class MomentsView:
     estimate_seconds: int
     downloads: tuple[Download, ...]
     on_card: bool
+    # "Show more moments" is on: the score limit of the list is lowered.
+    show_more: bool = False
 
 
 class SavedWords:
@@ -132,14 +136,23 @@ class MomentActions:
             estimate_seconds=estimate,
             downloads=tuple(self._downloads(chosen_quality)),
             on_card=on_card,
+            show_more=session.show_more if session else False,
         )
 
     def find(
-        self, language: CaptionLanguage, quality: CaptionQuality, *, allow_download: bool
+        self,
+        language: CaptionLanguage,
+        quality: CaptionQuality,
+        *,
+        allow_download: bool,
+        fresh: bool = False,
     ) -> MomentsView:
         """Start searching the current video.
 
-        A stopped or failed search with the same choices continues where it was.
+        A stopped or failed search with the same choices continues where it was. A video that was
+        searched before with the same choices shows its kept result, so it gives the same moments
+        every time. `fresh` ("Search again") ignores the kept result and asks the model for another
+        variation on purpose.
 
         Raises:
             MomentError: `NO_SOURCE`, `CONSENT_NEEDED` or `NOT_ENOUGH_SPACE`.
@@ -151,21 +164,40 @@ class MomentActions:
         same = previous is not None and (previous.language, previous.quality) == (language, quality)
         if previous is not None and same and previous.status.is_active:
             return self.read()
+        resumable = previous is not None and same and previous.status is not MomentStatus.DONE
+        revision = (stored.revision if stored else 0) + 1
+        key = TranscriptKey(video_key(source), quality, language)
+        kept = None if fresh or resumable else self._tools.results.get(key, PROMPT_VERSION)
+        if kept is not None:
+            self._service.restore(
+                MomentSession(
+                    source=source,
+                    language=language,
+                    quality=quality,
+                    status=MomentStatus.DONE,
+                    revision=revision,
+                    work=kept,
+                    moments=result(kept),
+                )
+            )
+            return self.read()
         downloads = self._downloads(quality)
         if downloads and not allow_download:
             raise MomentError(MomentErrorCode.CONSENT_NEEDED)
         self._check_space(source, language, quality, downloads)
-        work = SearchWork()
-        if previous is not None and same and previous.status is not MomentStatus.DONE:
-            work = previous.work
+        work = previous.work if previous is not None and resumable and not fresh else SearchWork()
+        variation = secrets.randbelow(1_000_000) + 1 if fresh else 0
+        if resumable and previous is not None and not fresh:
+            variation = previous.variation
         self._previews.cancel()
         self._service.start(
             MomentSession(
                 source=source,
                 language=language,
                 quality=quality,
-                revision=(stored.revision if stored else 0) + 1,
+                revision=revision,
                 work=work,
+                variation=variation,
             )
         )
         return self.read()
@@ -191,6 +223,27 @@ class MomentActions:
                 replace(m, selected=selected) if m.id in wanted else m for m in session.moments
             )
             self._store(session, moments)
+        return self.read()
+
+    def show_more(self, enabled: bool) -> MomentsView:
+        """Lower the score limit of the list ("Show more moments") or put it back.
+
+        What the person ticked or edited stays on the moments that are still listed.
+
+        Raises:
+            MomentError: `NO_SOURCE`, `RUNNING` or `NOT_FOUND`.
+        """
+        with self._service.lock:
+            session = self._finished()
+            moments = reranked(session.moments, session.work.checked, show_more=enabled)
+            self._tools.repository.save(
+                replace(
+                    session,
+                    moments=tuple(moments),
+                    show_more=enabled,
+                    revision=session.revision + 1,
+                )
+            )
         return self.read()
 
     def adjust(

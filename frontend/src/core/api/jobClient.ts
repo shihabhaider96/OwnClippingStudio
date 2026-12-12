@@ -1,4 +1,5 @@
 /** Typed calls of the processing engine: start a job, read it, cancel it, follow its progress. */
+import type { CaptionLanguage } from './captionClient'
 import { requestJson } from './client'
 
 /** State of a whole job. */
@@ -40,6 +41,8 @@ export interface JobClip {
   sizeBytes: number | null
   /** True when the clip is finished but its file is no longer on the PC. */
   fileMissing: boolean
+  /** Length of the finished clip in seconds, with the cold open, intro and outro. */
+  lengthSeconds: number
 }
 
 /** A job with its clips. */
@@ -61,6 +64,10 @@ export interface JobData {
 /** Settings of the whole app. */
 export interface AppSettingsData {
   keepDownloads: boolean
+  /** The language the person's videos are usually in. */
+  myLanguage: CaptionLanguage
+  /** Offensive words are masked in captions and the `.srt`. */
+  hideBadWords: boolean
 }
 
 /** Progress as the backend sends it (snake_case). */
@@ -86,6 +93,7 @@ interface ClipDto {
   error: string | null
   size_bytes: number | null
   file_missing: boolean
+  length_seconds: number
 }
 
 /** A job as the backend sends it. */
@@ -140,6 +148,7 @@ function jobFromDto(dto: JobDto): JobData {
       error: clip.error,
       sizeBytes: clip.size_bytes,
       fileMissing: clip.file_missing,
+      lengthSeconds: clip.length_seconds,
     })),
   }
 }
@@ -236,18 +245,34 @@ export function clipThumbnailUrl(jobId: string, position: number): string {
   return `/api/jobs/${jobId}/clips/${position}/thumbnail`
 }
 
-/** Reads the settings of the whole app. */
-export async function fetchAppSettings(): Promise<AppSettingsData> {
-  const answer = await requestJson<{ keep_downloads: boolean }>('GET', '/api/app-settings')
-  return { keepDownloads: answer.keep_downloads }
+/** The settings as the backend sends them (snake_case). */
+interface AppSettingsDto {
+  keep_downloads: boolean
+  my_language: CaptionLanguage
+  hide_bad_words: boolean
 }
 
-/** Saves the settings of the whole app. */
-export async function saveAppSettings(data: AppSettingsData): Promise<AppSettingsData> {
-  const answer = await requestJson<{ keep_downloads: boolean }>('PUT', '/api/app-settings', {
-    keep_downloads: data.keepDownloads,
-  })
-  return { keepDownloads: answer.keep_downloads }
+/** Converts the backend shape of the app settings into the UI shape. */
+function appSettingsFromDto(dto: AppSettingsDto): AppSettingsData {
+  return {
+    keepDownloads: dto.keep_downloads,
+    myLanguage: dto.my_language,
+    hideBadWords: dto.hide_bad_words,
+  }
+}
+
+/** Reads the settings of the whole app. */
+export async function fetchAppSettings(): Promise<AppSettingsData> {
+  return appSettingsFromDto(await requestJson<AppSettingsDto>('GET', '/api/app-settings'))
+}
+
+/** Saves the given settings of the whole app; the others stay as they are. */
+export async function saveAppSettings(change: Partial<AppSettingsData>): Promise<AppSettingsData> {
+  const body: Partial<AppSettingsDto> = {}
+  if (change.keepDownloads !== undefined) body.keep_downloads = change.keepDownloads
+  if (change.myLanguage !== undefined) body.my_language = change.myLanguage
+  if (change.hideBadWords !== undefined) body.hide_bad_words = change.hideBadWords
+  return appSettingsFromDto(await requestJson<AppSettingsDto>('PUT', '/api/app-settings', body))
 }
 
 /**

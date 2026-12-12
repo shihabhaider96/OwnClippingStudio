@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createAppI18n } from '@/i18n'
 import {
   foundData,
+  possibleMoment,
   searchingData,
   storyMoment,
   storySentences,
@@ -139,5 +140,61 @@ describe('MomentHooksSection', () => {
       global,
     })
     expect(wrapper.find('input[dir="auto"]').exists()).toBe(false)
+  })
+})
+
+describe('lower confidence moments and Search again', () => {
+  const listProps = {
+    categories: ['tip' as const, 'story' as const],
+    filter: 'all' as const,
+    total: 1,
+    selected: 0,
+    videoSeconds: 3600,
+    sentences: [],
+  }
+
+  it('lists possible moments in their own group under the strong ones', () => {
+    const wrapper = mount(MomentList, {
+      props: { ...listProps, moments: [storyMoment, possibleMoment] },
+      global,
+    })
+    expect(wrapper.text()).toContain('Possible moments (lower confidence)')
+    expect(wrapper.findAll('.moment-list__cards')).toHaveLength(2)
+    expect(wrapper.find('.moment-list__possible').text()).toContain('A calm point about patience')
+  })
+
+  it('has no group when every moment is strong, and "Show more" reports its switch', async () => {
+    const wrapper = mount(MomentList, {
+      props: { ...listProps, moments: [storyMoment] },
+      global,
+    })
+    expect(wrapper.text()).not.toContain('Possible moments')
+    await wrapper.find('input[role="switch"]').setValue(true)
+    expect(wrapper.emitted('showMore')).toEqual([[true]])
+  })
+
+  it('asks for new moments with "Search again" once a search is done', async () => {
+    const wrapper = mount(MomentSearchPanel, {
+      props: { data: foundData, language: 'auto', quality: 'fast' },
+      global,
+    })
+    await button(wrapper, 'Search again').trigger('click')
+    expect(wrapper.emitted('again')).toHaveLength(1)
+    expect(wrapper.emitted('find')).toBeUndefined()
+  })
+
+  it('hints at Urdu when Auto heard Hindi', () => {
+    const heard = { ...unsearched, spoken: 'hi' }
+    const hint = 'Is this Urdu? Choose Urdu for Urdu script.'
+    const auto = mount(MomentSearchPanel, {
+      props: { data: heard, language: 'auto', quality: 'fast' },
+      global,
+    })
+    expect(auto.text()).toContain(hint)
+    const chosen = mount(MomentSearchPanel, {
+      props: { data: heard, language: 'hi', quality: 'fast' },
+      global,
+    })
+    expect(chosen.text()).not.toContain(hint)
   })
 })

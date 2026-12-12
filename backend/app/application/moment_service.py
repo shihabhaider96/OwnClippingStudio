@@ -33,6 +33,7 @@ from app.application.moment_ports import (
     MomentRepository,
     RateRepository,
     ReplaySource,
+    ResultRepository,
     TranscriptRepository,
 )
 from app.domain.caption_settings import CaptionQuality
@@ -49,6 +50,7 @@ from app.domain.moment_job import (
     default_rates,
     overall_percent,
 )
+from app.domain.moment_prompt import PROMPT_VERSION
 from app.domain.moment_signals import ReplaySegment, parse_replays
 from app.domain.source import SourceError, SourceKind
 
@@ -81,6 +83,7 @@ class SearchTools:
     language_model: LanguageModel
     replays: ReplaySource
     rates: RateRepository
+    results: ResultRepository
     # True while the graphics card is used for this kind of work.
     on_card: Callable[[], bool]
 
@@ -117,6 +120,13 @@ class MomentService:
         with self.lock:
             self.tools.repository.save(replace(session, status=MomentStatus.QUEUED, error=None))
             self._launch()
+
+    def restore(self, session: MomentSession) -> None:
+        """Show a result that was kept earlier instead of searching again."""
+        self.cancel()
+        self.wait_until_idle(_STOP_TIMEOUT_SECONDS)
+        with self.lock:
+            self.tools.repository.save(session)
 
     def resume(self) -> None:
         """After a restart: continue a search that was not finished."""
@@ -260,7 +270,7 @@ class MomentService:
             """Keep what the model has answered so far."""
             self._change(token, lambda s: replace(s, work=work))
 
-        with tools.language_model.open(paths, token) as model:
+        with tools.language_model.open(paths, token, session.variation) as model:
             work = read_windows(model, material, session.work, save, report, token)
             if work.to_review is None:
                 work = replace(work, to_review=choose_for_review(material, work.candidates))
@@ -268,12 +278,13 @@ class MomentService:
             work = review_candidates(model, material, work, save, report, token)
         judged = time.monotonic() - began if fresh else None
         self._measure(session, listened, judged)
+        tools.results.save(key, PROMPT_VERSION, work)
         self._change(
             token,
             lambda s: replace(
                 s,
                 status=MomentStatus.DONE,
-                moments=result(work),
+                moments=result(work, show_more=s.show_more),
                 work=work,
                 revision=s.revision + 1,
             ),

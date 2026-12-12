@@ -8,6 +8,7 @@ import {
   generateCaptions,
   isWriting,
   startOwnCaptions,
+  uncensorCaptionWord,
   type CaptionsData,
 } from '@/core/api/captionClient'
 import { ApiError, BACKEND_UNREACHABLE } from '@/core/api/client'
@@ -166,6 +167,11 @@ export const useCaptionStore = defineStore('captions', () => {
     return send(() => editCaptionLine(clipNumber, index, text, startMs))
   }
 
+  /** Shows (`show`) or masks again one offensive word of a clip. */
+  function uncensor(clipNumber: number, word: string, show: boolean): Promise<boolean> {
+    return send(() => uncensorCaptionWord(clipNumber, word, show))
+  }
+
   return {
     data,
     error,
@@ -179,5 +185,6 @@ export const useCaptionStore = defineStore('captions', () => {
     cancel,
     startOwn,
     edit,
+    uncensor,
   }
 })

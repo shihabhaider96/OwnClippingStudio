@@ -120,6 +120,10 @@ class MomentSession:
     work: SearchWork = field(default_factory=SearchWork)
     # The result: the shown moments, best first.
     moments: tuple[Moment, ...] = ()
+    # "Show more moments": the score limit of the list is lowered.
+    show_more: bool = False
+    # 0 repeats the same answers; "Search again" asks for another variation.
+    variation: int = 0
 
 
 @dataclass(frozen=True, slots=True)

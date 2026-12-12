@@ -30,7 +30,11 @@ def lines_from_data(data: list[list[dict[str, Any]]]) -> tuple[CaptionLine, ...]
 def _captions_to_json(captions: Captions) -> str:
     """Serialize the captions of all clips."""
     clips = [
-        {"clip_number": clip.clip_number, "lines": lines_to_data(clip.lines)}
+        {
+            "clip_number": clip.clip_number,
+            "lines": lines_to_data(clip.lines),
+            "unmasked": list(clip.unmasked),
+        }
         for clip in captions.clips
     ]
     return json.dumps({"fingerprint": captions.fingerprint, "clips": clips}, ensure_ascii=False)
@@ -42,7 +46,11 @@ def _captions_from_json(document: str) -> Captions:
     return Captions(
         data["fingerprint"],
         tuple(
-            ClipCaptions(clip["clip_number"], lines_from_data(clip["lines"]))
+            ClipCaptions(
+                clip["clip_number"],
+                lines_from_data(clip["lines"]),
+                tuple(clip.get("unmasked", ())),
+            )
             for clip in data["clips"]
         ),
     )

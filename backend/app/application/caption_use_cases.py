@@ -7,10 +7,12 @@ from dataclasses import dataclass, replace
 
 from app.application.caption_ports import CaptionRepository
 from app.application.caption_service import CaptionService
+from app.application.job_ports import AppSettingsRepository
 from app.application.moment_ports import TranscriptWords
 from app.application.preview_ports import ClipSettingsRepository
 from app.application.source_ports import SourceRepository
 from app.application.style_ports import StyleRepository
+from app.domain.bad_words import normalise
 from app.domain.caption_editing import apply_edit
 from app.domain.caption_job import (
     CaptionError,
@@ -76,6 +78,8 @@ class ClipLines:
     clip_number: int
     length_ms: int
     lines: tuple[CaptionLine, ...]
+    # Offensive words the person chose to show in this clip.
+    unmasked: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +97,8 @@ class CaptionsView:
     outdated: bool = False
     # The current clips with their lines; empty while there are no captions that fit them.
     clips: tuple[ClipLines, ...] = ()
+    # Offensive words are masked in the finished clips ("Hide bad words in captions").
+    hide_bad_words: bool = True
 
 
 class CaptionActions:
@@ -106,8 +112,10 @@ class CaptionActions:
         captions: CaptionRepository,
         service: CaptionService,
         words: TranscriptWords,
+        app_settings: AppSettingsRepository,
     ) -> None:
-        """Wire the stores, the caption job and the saved transcripts."""
+        """Wire the stores, the caption job, the saved transcripts and the app settings."""
+        self._app_settings = app_settings
         self._sources = sources
         self._settings = settings
         self._styles = styles
@@ -188,6 +196,31 @@ class CaptionActions:
             )
         return self._view(source, ranges)
 
+    def uncensor(self, clip_number: int, word: str, show: bool) -> CaptionsView:
+        """Show an offensive word in the finished clip (`show`), or mask it again.
+
+        Raises:
+            CaptionError: `NO_SOURCE`, `NO_SETTINGS`, `JOB_RUNNING`, `OUTDATED` or
+                `CLIP_NOT_FOUND`.
+        """
+        source, ranges = self._request()
+        if not 1 <= clip_number <= len(ranges):
+            raise CaptionError(CaptionErrorCode.CLIP_NOT_FOUND, str(clip_number))
+        with self._service.lock:
+            self._refuse_while_writing(source)
+            session = self._captions.current()
+            captions = usable_captions(session, source, ranges)
+            if session is None or captions is None:
+                raise CaptionError(CaptionErrorCode.OUTDATED)
+            self._captions.save(
+                replace(
+                    session,
+                    captions=captions.with_unmasked(clip_number, normalise(word), show),
+                    revision=session.revision + 1,
+                )
+            )
+        return self._view(source, ranges)
+
     def _from_transcript(self, source: Source, ranges: list[ClipRange]) -> bool:
         """Captions of found moments are cut from the video's saved transcript, ready to edit.
 
@@ -249,7 +282,9 @@ class CaptionActions:
         clips: tuple[ClipLines, ...] = ()
         if captions is not None:
             clips = tuple(
-                ClipLines(number, clip.length_ms, captions.lines_of(number))
+                ClipLines(
+                    number, clip.length_ms, captions.lines_of(number), captions.unmasked_of(number)
+                )
                 for number, clip in enumerate(ranges, start=1)
             )
         return CaptionsView(
@@ -262,6 +297,7 @@ class CaptionActions:
             exists=True,
             outdated=captions is None,
             clips=clips,
+            hide_bad_words=self._app_settings.hide_bad_words(),
         )
 
     def _next_revision(self) -> int:

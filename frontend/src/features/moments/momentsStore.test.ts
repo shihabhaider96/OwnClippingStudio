@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/core/api/client'
 import * as clipClient from '@/core/api/clipSettingsClient'
 import * as client from '@/core/api/momentClient'
+import * as jobs from '@/core/api/jobClient'
 import { useClipSettingsStore } from '@/features/clip-settings/clipSettingsStore'
 import { useSourceStore } from '@/features/source/sourceStore'
 import { styleVideo } from '@/features/style/styleFixtures'
@@ -22,6 +23,11 @@ async function openStore(data = unsearched) {
     language: language ?? data.language,
     quality: quality ?? data.quality,
   }))
+  vi.spyOn(jobs, 'fetchAppSettings').mockResolvedValue({
+    keepDownloads: false,
+    myLanguage: 'auto',
+    hideBadWords: true,
+  })
   vi.spyOn(client, 'findMoments').mockResolvedValue(searchingData)
   vi.spyOn(client, 'cancelSearch').mockResolvedValue({ ...unsearched, status: 'cancelled' })
   vi.spyOn(client, 'followSearch').mockImplementation((onData, onLost) => {
@@ -62,7 +68,7 @@ describe('momentsStore', () => {
     await store.find()
     expect([store.asking, vi.mocked(client.findMoments).mock.calls.length]).toEqual([true, 0])
     await store.find(true)
-    expect(client.findMoments).toHaveBeenCalledWith('auto', 'fast', true)
+    expect(client.findMoments).toHaveBeenCalledWith('auto', 'fast', true, false)
     expect([store.asking, store.searching]).toEqual([false, true])
     stream.emit(foundData)
     expect([store.searching, store.moments.length]).toEqual([false, 2])
@@ -174,5 +180,34 @@ describe('moment texts', () => {
       Array.from({ length: 19 }, (_, i) => i + 12),
     )
     expect(adjustWindow(sentences, 1, 2)[0]?.index).toBe(0)
+  })
+
+  it('starts a never searched video with "My videos are usually in"', async () => {
+    const store = await openStore()
+    vi.mocked(jobs.fetchAppSettings).mockResolvedValue({
+      keepDownloads: false,
+      myLanguage: 'ur',
+      hideBadWords: true,
+    })
+    useSourceStore().source = { ...styleVideo, id: 'another' }
+    await flushPromises()
+    await store.ensureLoaded()
+    expect([store.language, store.quality]).toEqual(['ur', 'better'])
+  })
+
+  it('asks for new moments on purpose with "Search again" and keeps that through the question', async () => {
+    const store = await openStore()
+    await store.searchAgain()
+    expect(store.asking).toBe(true)
+    await store.confirmDownload()
+    expect(client.findMoments).toHaveBeenCalledWith('auto', 'fast', true, true)
+  })
+
+  it('lowers the score limit with "Show more moments"', async () => {
+    const store = await openStore()
+    vi.spyOn(client, 'showMoreMoments').mockResolvedValue({ ...foundData, showMore: true })
+    await store.showMore(true)
+    expect(client.showMoreMoments).toHaveBeenCalledWith(true)
+    expect(store.data?.showMore).toBe(true)
   })
 })

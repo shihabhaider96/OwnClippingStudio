@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from app.application.caption_ports import CaptionRepository
 from app.application.caption_use_cases import usable_captions
+from app.application.job_ports import AppSettingsRepository
 from app.application.moment_ports import MomentRepository
 from app.application.moment_use_cases import clip_extras
 from app.application.preview_ports import ClipSettingsRepository
 from app.application.source_ports import SourceRepository
 from app.application.style_ports import StyleRepository
 from app.application.style_preview import PreviewRequest, PreviewState, StylePreviewService
+from app.domain.bad_words import mask_lines
 from app.domain.captions import video_key
 from app.domain.clip_settings import clips_of, whole_seconds
 from app.domain.clip_style import ClipStyle, PreviewPart, StyleError, StyleErrorCode, validate_style
@@ -73,8 +75,10 @@ class StartStylePreview:
         previews: StylePreviewService,
         captions: CaptionRepository,
         moments: MomentRepository,
+        app_settings: AppSettingsRepository,
     ) -> None:
         """Wire the stores and the preview renderer."""
+        self._app_settings = app_settings
         self._sources = sources
         self._settings = settings
         self._previews = previews
@@ -99,6 +103,8 @@ class StartStylePreview:
             raise StyleError(StyleErrorCode.NO_SETTINGS, "There are no clips.")
         words = usable_captions(self._captions.current(), source, clips)
         lines = words.lines_of(1) if words else ()
+        if words and self._app_settings.hide_bad_words():
+            lines = mask_lines(lines, words.unmasked_of(1))
         hook, opening = clip_extras(settings, style, self._moments.current(), video_key(source), 1)[
             0
         ]

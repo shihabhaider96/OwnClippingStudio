@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 
 from app.api.clip_settings import MomentRepoDep
 from app.api.schemas import (
+    AppSettingsChange,
     AppSettingsModel,
     CurrentJobResponse,
     ErrorBody,
@@ -286,14 +287,28 @@ def read_app_settings(
     repository: Annotated[AppSettingsRepository, Depends(get_app_settings_repository)],
 ) -> AppSettingsModel:
     """The settings of the whole app."""
-    return AppSettingsModel(keep_downloads=repository.keep_downloads())
+    return _app_settings(repository)
 
 
 @settings_router.put("", response_model=AppSettingsModel)
 def write_app_settings(
-    body: AppSettingsModel,
+    body: AppSettingsChange,
     repository: Annotated[AppSettingsRepository, Depends(get_app_settings_repository)],
 ) -> AppSettingsModel:
     """Change the settings of the whole app."""
-    repository.set_keep_downloads(body.keep_downloads)
-    return AppSettingsModel(keep_downloads=repository.keep_downloads())
+    if body.keep_downloads is not None:
+        repository.set_keep_downloads(body.keep_downloads)
+    if body.my_language is not None:
+        repository.set_my_language(body.my_language)
+    if body.hide_bad_words is not None:
+        repository.set_hide_bad_words(body.hide_bad_words)
+    return _app_settings(repository)
+
+
+def _app_settings(repository: AppSettingsRepository) -> AppSettingsModel:
+    """All settings of the whole app as they are stored."""
+    return AppSettingsModel(
+        keep_downloads=repository.keep_downloads(),
+        my_language=repository.my_language(),
+        hide_bad_words=repository.hide_bad_words(),
+    )

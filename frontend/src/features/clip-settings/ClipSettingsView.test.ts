@@ -38,7 +38,11 @@ async function mountView(source: SourceInfo | null) {
   setActivePinia(pinia)
   vi.spyOn(client, 'fetchClipSettings').mockResolvedValue(null)
   vi.spyOn(client, 'saveClipSettings').mockImplementation(async (data) => data)
-  vi.spyOn(jobs, 'fetchAppSettings').mockResolvedValue({ keepDownloads: false })
+  vi.spyOn(jobs, 'fetchAppSettings').mockResolvedValue({
+    keepDownloads: false,
+    myLanguage: 'auto',
+    hideBadWords: true,
+  })
   useSourceStore().source = source
   const router = createAppRouter(createMemoryHistory())
   await router.push('/clips')
@@ -134,7 +138,9 @@ describe('ClipSettingsView', () => {
 
   it('saves the "Keep downloaded videos" switch', async () => {
     const wrapper = await mountView(video)
-    const save = vi.spyOn(jobs, 'saveAppSettings').mockResolvedValue({ keepDownloads: true })
+    const save = vi
+      .spyOn(jobs, 'saveAppSettings')
+      .mockResolvedValue({ keepDownloads: true, myLanguage: 'auto', hideBadWords: true })
     await wrapper.find('input[role="switch"]').setValue(true)
     await flushPromises()
     expect(save).toHaveBeenCalledWith({ keepDownloads: true })

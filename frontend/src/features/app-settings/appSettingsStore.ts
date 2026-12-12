@@ -1,43 +1,83 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { fetchAppSettings, saveAppSettings } from '@/core/api/jobClient'
+import type { CaptionLanguage } from '@/core/api/captionClient'
+import { fetchAppSettings, saveAppSettings, type AppSettingsData } from '@/core/api/jobClient'
 
 /**
- * Single source of truth for the settings of the whole app (today only "Keep downloaded
- * videos"). The backend stores them; this store shows them and saves changes at once.
+ * Single source of truth for the settings of the whole app: "Keep downloaded videos", "My videos
+ * are usually in" and "Hide bad words in captions". The backend stores them; this store shows
+ * them and saves each change at once.
  */
 export const useAppSettingsStore = defineStore('appSettings', () => {
   const keepDownloads = ref(false)
-  /** True while a change is being saved, so the switch cannot be flipped twice. */
+  const myLanguage = ref<CaptionLanguage>('auto')
+  const hideBadWords = ref(true)
+  /** True while a change is being saved, so a switch cannot be flipped twice. */
   const saving = ref(false)
   /** True when the last load or save failed. */
   const failed = ref(false)
 
+  /** Shows what the backend answered. */
+  function show(data: AppSettingsData): void {
+    keepDownloads.value = data.keepDownloads
+    myLanguage.value = data.myLanguage
+    hideBadWords.value = data.hideBadWords
+  }
+
   /** Reads the saved settings; on failure the defaults stay and `failed` is set. */
   async function load(): Promise<void> {
     try {
-      keepDownloads.value = (await fetchAppSettings()).keepDownloads
+      show(await fetchAppSettings())
       failed.value = false
     } catch {
       failed.value = true
     }
   }
 
-  /** Turns "Keep downloaded videos" on or off; a failed save puts the old value back. */
-  async function setKeepDownloads(value: boolean): Promise<void> {
-    const previous = keepDownloads.value
-    keepDownloads.value = value
+  /** Saves one change; a failed save puts the old values back. */
+  async function save(change: Partial<AppSettingsData>): Promise<void> {
+    const previous: AppSettingsData = {
+      keepDownloads: keepDownloads.value,
+      myLanguage: myLanguage.value,
+      hideBadWords: hideBadWords.value,
+    }
+    show({ ...previous, ...change })
     saving.value = true
     try {
-      keepDownloads.value = (await saveAppSettings({ keepDownloads: value })).keepDownloads
+      show(await saveAppSettings(change))
       failed.value = false
     } catch {
-      keepDownloads.value = previous
+      show(previous)
       failed.value = true
     } finally {
       saving.value = false
     }
   }
 
-  return { keepDownloads, saving, failed, load, setKeepDownloads }
+  /** Turns "Keep downloaded videos" on or off. */
+  function setKeepDownloads(value: boolean): Promise<void> {
+    return save({ keepDownloads: value })
+  }
+
+  /** Chooses the language the person's videos are usually in. */
+  function setMyLanguage(value: CaptionLanguage): Promise<void> {
+    return save({ myLanguage: value })
+  }
+
+  /** Turns "Hide bad words in captions" on or off. */
+  function setHideBadWords(value: boolean): Promise<void> {
+    return save({ hideBadWords: value })
+  }
+
+  return {
+    keepDownloads,
+    myLanguage,
+    hideBadWords,
+    saving,
+    failed,
+    load,
+    setKeepDownloads,
+    setMyLanguage,
+    setHideBadWords,
+  }
 })

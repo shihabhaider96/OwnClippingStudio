@@ -7,6 +7,7 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.domain.caption_settings import CaptionLanguage
 from app.domain.clip_settings import ClipRange
 from app.domain.download_plan import DownloadMode
 from app.domain.job import ClipJob, ClipStatus, Job, JobStatus, JobStep
@@ -228,31 +229,61 @@ class SqliteAppSettingsRepository:
     """Settings of the whole app, stored as key/value rows."""
 
     _KEEP_DOWNLOADS = "keep_downloads"
+    _MY_LANGUAGE = "my_language"
+    _HIDE_BAD_WORDS = "hide_bad_words"
 
     def __init__(self, db_path: Path) -> None:
         """Remember where the database file is."""
         self._db_path = db_path
 
-    def keep_downloads(self) -> bool:
-        """Whether full downloads are kept ("Keep downloaded videos"); off by default."""
+    def _read(self, key: str) -> str | None:
+        """The stored text of a setting, or `None` when it was never changed."""
         connection = database.connect(self._db_path)
         try:
             row = connection.execute(
-                "SELECT value FROM app_settings WHERE key = ?", (self._KEEP_DOWNLOADS,)
+                "SELECT value FROM app_settings WHERE key = ?", (key,)
             ).fetchone()
         finally:
             connection.close()
-        return row is not None and row["value"] == "1"
+        return None if row is None else str(row["value"])
 
-    def set_keep_downloads(self, value: bool) -> None:
-        """Change "Keep downloaded videos"."""
+    def _write(self, key: str, value: str) -> None:
+        """Store the text of a setting."""
         connection = database.connect(self._db_path)
         try:
             with connection:
                 connection.execute(
                     "INSERT INTO app_settings (key, value) VALUES (?, ?) "
                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    (self._KEEP_DOWNLOADS, "1" if value else "0"),
+                    (key, value),
                 )
         finally:
             connection.close()
+
+    def keep_downloads(self) -> bool:
+        """Whether full downloads are kept ("Keep downloaded videos"); off by default."""
+        return self._read(self._KEEP_DOWNLOADS) == "1"
+
+    def set_keep_downloads(self, value: bool) -> None:
+        """Change "Keep downloaded videos"."""
+        self._write(self._KEEP_DOWNLOADS, "1" if value else "0")
+
+    def my_language(self) -> CaptionLanguage:
+        """The language chosen as "My videos are usually in"; Auto until chosen."""
+        stored = self._read(self._MY_LANGUAGE)
+        try:
+            return CaptionLanguage(stored) if stored else CaptionLanguage.AUTO
+        except ValueError:
+            return CaptionLanguage.AUTO
+
+    def set_my_language(self, value: CaptionLanguage) -> None:
+        """Change "My videos are usually in"."""
+        self._write(self._MY_LANGUAGE, value.value)
+
+    def hide_bad_words(self) -> bool:
+        """Whether offensive words are masked in captions; on unless switched off."""
+        return self._read(self._HIDE_BAD_WORDS) != "0"
+
+    def set_hide_bad_words(self, value: bool) -> None:
+        """Change "Hide bad words in captions"."""
+        self._write(self._HIDE_BAD_WORDS, "1" if value else "0")

@@ -84,6 +84,15 @@ export interface ClipCaptions {
   clipNumber: number
   lengthMs: number
   lines: CaptionLine[]
+  /** Offensive words of the lines and how they are shown in the finished clip. */
+  maskedWords: MaskedWord[]
+}
+
+/** One offensive word: masked in the clip (`shown`) unless the person unmasked it. */
+export interface MaskedWord {
+  word: string
+  shown: string
+  uncensored: boolean
 }
 
 /** The captions of the current video. */
@@ -104,6 +113,8 @@ export interface CaptionsData {
   quality: CaptionQuality
   /** The current clips with their lines; empty while there are no captions that fit them. */
   clips: ClipCaptions[]
+  /** "Hide bad words in captions" is on. */
+  hideBadWords: boolean
 }
 
 /** The captions as the backend sends them (snake_case). */
@@ -125,7 +136,9 @@ interface CaptionsDto {
     clip_number: number
     length_ms: number
     lines: { start_ms: number; end_ms: number; text: string }[]
+    masked_words: { word: string; shown: string; uncensored: boolean }[]
   }[]
+  hide_bad_words: boolean
 }
 
 /** Converts the backend shape into the UI shape. */
@@ -152,7 +165,9 @@ function fromDto(dto: CaptionsDto): CaptionsData {
         endMs: line.end_ms,
         text: line.text,
       })),
+      maskedWords: clip.masked_words,
     })),
+    hideBadWords: dto.hide_bad_words,
   }
 }
 
@@ -195,6 +210,15 @@ export function editCaptionLine(
   startMs: number,
 ): Promise<CaptionsData> {
   return request('POST', `/clips/${clipNumber}/lines`, { index, text, start_ms: startMs })
+}
+
+/** Shows (`show`) or masks again one offensive word in the finished clip `clipNumber`. */
+export function uncensorCaptionWord(
+  clipNumber: number,
+  word: string,
+  show: boolean,
+): Promise<CaptionsData> {
+  return request('POST', `/clips/${clipNumber}/uncensor`, { word, show })
 }
 
 /** True while a caption job still has work to do. */

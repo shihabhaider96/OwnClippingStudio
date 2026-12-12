@@ -12,6 +12,7 @@ from app.application.graphics import GraphicsStatus
 from app.application.job_use_cases import snapshot_event
 from app.application.result_use_cases import file_size
 from app.application.style_preview import PreviewState
+from app.domain.bad_words import masked_words
 from app.domain.caption_settings import (
     CaptionHighlight,
     CaptionLanguage,
@@ -27,6 +28,7 @@ from app.domain.clip_style import ClipStyle, PreviewPart
 from app.domain.graphics import GpuPart
 from app.domain.job import ClipJob, ClipStatus, Job, ProgressEvent
 from app.domain.source import Source, SourceKind
+from app.domain.style_timeline import finished_length_ms
 from app.domain.template_catalog import IntroTemplate, OutroTemplate
 from app.domain.tools import ToolStatus
 
@@ -333,13 +335,17 @@ class ClipJobResponse(BaseModel):
     size_bytes: int | None = None
     # True when a finished clip's file is no longer on the disk.
     file_missing: bool = False
+    # How long the finished clip plays: the cold open and the cards of the style are included.
+    length_seconds: float = 0.0
 
     @classmethod
-    def from_domain(cls, clip: ClipJob) -> ClipJobResponse:
+    def from_domain(cls, clip: ClipJob, style: ClipStyle) -> ClipJobResponse:
         """Convert the domain object into its API shape."""
         size = file_size(clip.output_path) if clip.status is ClipStatus.DONE else None
+        opening = clip.cold_open.length if clip.cold_open else 0.0
         return cls(
             size_bytes=size,
+            length_seconds=finished_length_ms(style, float(clip.clip.length), opening) / 1000,
             file_missing=clip.status is ClipStatus.DONE and size is None,
             position=clip.position,
             start=clip.clip.start,
@@ -445,7 +451,7 @@ class JobResponse(BaseModel):
             output_dir=output_dir,
             created_at=job.created_at,
             progress=ProgressEventResponse.from_domain(snapshot_event(job)),
-            clips=[ClipJobResponse.from_domain(clip) for clip in job.clips],
+            clips=[ClipJobResponse.from_domain(clip, job.style) for clip in job.clips],
         )
 
 
@@ -459,6 +465,17 @@ class AppSettingsModel(BaseModel):
     """Settings of the whole app."""
 
     keep_downloads: bool
+    # The language Find moments and captions start with.
+    my_language: CaptionLanguage
+    hide_bad_words: bool
+
+
+class AppSettingsChange(BaseModel):
+    """What `PUT /api/app-settings` changes; settings that are left out stay as they are."""
+
+    keep_downloads: bool | None = None
+    my_language: CaptionLanguage | None = None
+    hide_bad_words: bool | None = None
 
 
 class StorageResponse(BaseModel):
@@ -596,12 +613,29 @@ class CaptionLineModel(BaseModel):
     text: str
 
 
+class MaskedWordModel(BaseModel):
+    """An offensive word of a clip: how it is drawn masked, and whether it is shown on purpose."""
+
+    word: str
+    shown: str
+    # True when the finished clip shows the word itself (the person chose it, or masking is off).
+    uncensored: bool
+
+
 class ClipCaptionsModel(BaseModel):
     """One current clip and its caption lines."""
 
     clip_number: int
     length_ms: int
     lines: list[CaptionLineModel]
+    masked_words: list[MaskedWordModel]
+
+
+class UncensorBody(BaseModel):
+    """Show (`show`) or mask again one offensive word of one clip."""
+
+    word: str = Field(max_length=60)
+    show: bool
 
 
 class CaptionProgressModel(BaseModel):
@@ -627,6 +661,8 @@ class CaptionsResponse(BaseModel):
     # The model of the stored captions (the one being downloaded or used while writing).
     quality: CaptionQuality
     clips: list[ClipCaptionsModel]
+    # Offensive words are masked in the finished clips.
+    hide_bad_words: bool
 
     @classmethod
     def from_domain(cls, view: CaptionsView) -> CaptionsResponse:
@@ -656,9 +692,18 @@ class CaptionsResponse(BaseModel):
                         CaptionLineModel(start_ms=line.start_ms, end_ms=line.end_ms, text=line.text)
                         for line in clip.lines
                     ],
+                    masked_words=[
+                        MaskedWordModel(
+                            word=found.word,
+                            shown=found.shown,
+                            uncensored=not view.hide_bad_words or found.word in clip.unmasked,
+                        )
+                        for found in masked_words(clip.lines)
+                    ],
                 )
                 for clip in view.clips
             ],
+            hide_bad_words=view.hide_bad_words,
         )
 
 

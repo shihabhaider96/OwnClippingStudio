@@ -17,7 +17,12 @@ from app.application.job_ports import Cancelled, CancelToken, StepFailedError
 from app.application.moment_ports import ModelPaths
 from app.domain.moment_prompt import SEARCH_SCHEMA
 from app.infrastructure import llama_server
-from app.infrastructure.llama_server import LlamaLanguageModel, build_request, build_server_command
+from app.infrastructure.llama_server import (
+    LlamaLanguageModel,
+    build_request,
+    build_server_command,
+    sampling,
+)
 from app.infrastructure.moment_models import (
     LANGUAGE_MODEL,
     RUNTIME,
@@ -168,6 +173,27 @@ def test_the_server_listens_only_on_this_pc(tmp_path: Path) -> None:
     assert card[card.index("-ngl") + 1] == "99"
     processor = build_server_command(paths, 5000, "secret", on_card=False)
     assert processor[processor.index("--device") + 1] == "none"
+
+
+def test_the_same_question_is_asked_the_same_way_every_time() -> None:
+    first = build_request("system", "user", SEARCH_SCHEMA, again=False)
+    second = build_request("system", "user", SEARCH_SCHEMA, again=False)
+    assert first == second
+    assert first["temperature"] == 0.0 and isinstance(first["seed"], int)
+
+
+def test_search_again_asks_with_another_seed_and_some_freedom() -> None:
+    repeatable, seed = sampling(again=False, variation=0)
+    varied, other_seed = sampling(again=False, variation=5)
+    assert repeatable == 0.0 and varied > 0.0
+    assert other_seed != seed
+    assert sampling(again=False, variation=5) == (varied, other_seed)
+
+
+def test_an_unusable_answer_is_asked_again_with_more_freedom_and_the_same_seed() -> None:
+    plain, seed = sampling(again=False, variation=0)
+    retry, retry_seed = sampling(again=True, variation=0)
+    assert retry > plain and retry_seed == seed
 
 
 def test_the_answer_must_have_the_asked_shape() -> None:

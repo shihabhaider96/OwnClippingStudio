@@ -41,17 +41,20 @@ const downloadMessage = computed(() => {
       :starting="store.starting"
       @choose="store.choose($event)"
       @find="store.find()"
+      @again="store.searchAgain()"
       @cancel="store.cancel()"
     />
     <MomentList
       v-if="store.moments.length > 0"
       :moments="store.shown"
+      :show-more="store.data?.showMore"
       :categories="store.categories"
       :filter="store.filter"
-      :total="store.moments.length"
+      :total="store.strongCount"
       :selected="store.picked.length"
       :video-seconds="videoSeconds"
       :sentences="store.sentences"
+      @show-more="store.showMore($event)"
       @filter="store.showCategory($event)"
       @select-all="store.selectShown($event)"
       @toggle="(id, selected) => store.toggle(id, selected)"
@@ -66,7 +69,7 @@ const downloadMessage = computed(() => {
       :message="downloadMessage"
       :confirm-label="t('moments.consent.confirm')"
       :cancel-label="t('moments.consent.cancel')"
-      @confirm="store.find(true)"
+      @confirm="store.confirmDownload()"
       @cancel="store.declineDownload()"
     />
   </div>

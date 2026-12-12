@@ -32,6 +32,10 @@ const props = defineProps<{
     text: string,
     startMs: number,
   ) => Promise<boolean>
+  /** "Hide bad words in captions" is on. */
+  hideBadWords?: boolean
+  /** Shows (`true`) or masks again one offensive word; resolves to true when it was stored. */
+  uncensor?: (clipNumber: number, word: string, show: boolean) => Promise<boolean>
 }>()
 
 defineEmits<{
@@ -107,6 +111,11 @@ function saveLine(): void {
   void store(current.index, current.text, unchanged ? current.startMs : current.seconds * 1000)
 }
 
+/** Flips one masked word of the shown clip between hidden and shown. */
+function flipWord(word: string, show: boolean): void {
+  if (clip.value && props.uncensor) void props.uncensor(clip.value.clipNumber, word, show)
+}
+
 /** Deletes the open line. */
 function deleteLine(): void {
   const current = editing.value
@@ -139,6 +148,27 @@ function deleteLine(): void {
         />
       </li>
     </ul>
+    <section
+      v-if="hideBadWords && clip && clip.maskedWords.length > 0"
+      class="caption-editor__masked"
+      :aria-label="t('captions.editor.badWords')"
+    >
+      <p class="caption-editor__hint">{{ t('captions.editor.badWordsHint') }}</p>
+      <div class="caption-editor__actions">
+        <SecondaryButton
+          v-for="item in clip.maskedWords"
+          :key="item.word"
+          :aria-pressed="item.uncensored ? 'true' : 'false'"
+          @click="flipWord(item.word, !item.uncensored)"
+        >
+          {{
+            item.uncensored
+              ? t('captions.editor.hide', { word: item.word })
+              : t('captions.editor.show', { word: item.shown })
+          }}
+        </SecondaryButton>
+      </div>
+    </section>
     <div v-if="editing" class="caption-editor__form">
       <TextField
         v-model="editing.text"
@@ -175,6 +205,16 @@ function deleteLine(): void {
 </template>
 
 <style scoped>
+.caption-editor__masked {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.caption-editor__hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
 /* Only the lines scroll, so the field of the chosen line is always in view. */
 .caption-editor {
   display: flex;

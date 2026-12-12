@@ -310,3 +310,97 @@ def test_the_caption_preview_shows_the_sample_until_there_are_lines(
     assert client.post("/api/style/preview", json=off).json()["error"]["code"] == (
         "nothing_to_preview"
     )
+
+
+def type_rude_caption(client: TestClient, source_id: str) -> None:
+    """Typed captions with one offensive word, and a style that burns them in with a `.srt`."""
+    choose(client, source_id, save_subtitle_file=True, source="own")
+    client.post("/api/captions/own")
+    assert edit(client, 1, None, "what the Fuck, really", 1000).status_code == 200
+
+
+def burned_text(app: FastAPI) -> str:
+    """The first caption line of the first rendered clip."""
+    return str(app.state.engine.renderer.requests[0].captions[0].text)
+
+
+def test_offensive_words_are_masked_when_burned_in_and_in_the_srt(
+    client: TestClient, app: FastAPI
+) -> None:
+    source_id = prepare(client)
+    type_rude_caption(client, source_id)
+    client.post("/api/jobs")
+    wait_idle(app)
+    assert burned_text(app) == "what the F***, really"
+    srt = sorted(app.state.engine.folders.output.glob("*.srt"))[0].read_text(encoding="utf-8")
+    assert "what the F***, really" in srt and "Fuck" not in srt
+
+
+def test_the_editor_keeps_the_real_words_and_lists_the_masked_ones(
+    client: TestClient, app: FastAPI
+) -> None:
+    source_id = prepare(client)
+    type_rude_caption(client, source_id)
+    view = client.get("/api/captions").json()
+    assert view["hide_bad_words"] is True
+    assert view["clips"][0]["lines"][0]["text"] == "what the Fuck, really"
+    assert view["clips"][0]["masked_words"] == [
+        {"word": "fuck", "shown": "F***", "uncensored": False}
+    ]
+    assert view["clips"][1]["masked_words"] == []
+
+
+def test_a_word_can_be_shown_on_purpose_and_masked_again(client: TestClient, app: FastAPI) -> None:
+    source_id = prepare(client)
+    type_rude_caption(client, source_id)
+    shown = client.post(
+        "/api/captions/clips/1/uncensor", json={"word": "Fuck", "show": True}
+    ).json()
+    assert shown["clips"][0]["masked_words"][0]["uncensored"] is True
+    assert shown["revision"] > 0
+    # Editing the line keeps the choice.
+    edited = edit(client, 1, 0, "what the Fuck, really now", 1000).json()
+    assert edited["clips"][0]["masked_words"][0]["uncensored"] is True
+    client.post("/api/jobs")
+    wait_idle(app)
+    assert burned_text(app) == "what the Fuck, really now"
+    hidden = client.post(
+        "/api/captions/clips/1/uncensor", json={"word": "fuck", "show": False}
+    ).json()
+    assert hidden["clips"][0]["masked_words"][0]["uncensored"] is False
+
+
+def test_the_switch_turns_masking_off_for_everything(client: TestClient, app: FastAPI) -> None:
+    source_id = prepare(client)
+    type_rude_caption(client, source_id)
+    client.put("/api/app-settings", json={"hide_bad_words": False})
+    view = client.get("/api/captions").json()
+    assert view["hide_bad_words"] is False
+    assert view["clips"][0]["masked_words"][0]["uncensored"] is True
+    client.post("/api/jobs")
+    wait_idle(app)
+    assert burned_text(app) == "what the Fuck, really"
+    srt = sorted(app.state.engine.folders.output.glob("*.srt"))[0].read_text(encoding="utf-8")
+    assert "what the Fuck, really" in srt
+
+
+def test_uncensoring_needs_existing_captions_and_clips(client: TestClient) -> None:
+    source_id = prepare(client)
+    body = {"word": "fuck", "show": True}
+    outdated = client.post("/api/captions/clips/1/uncensor", json=body)
+    assert (outdated.status_code, outdated.json()["error"]["code"]) == (409, "captions_outdated")
+    choose(client, source_id, source="own")
+    client.post("/api/captions/own")
+    missing = client.post("/api/captions/clips/9/uncensor", json=body)
+    assert (missing.status_code, missing.json()["error"]["code"]) == (404, "clip_not_found")
+
+
+def test_the_preview_masks_offensive_words_too(client: TestClient, app: FastAPI) -> None:
+    source_id = prepare(client)
+    type_rude_caption(client, source_id)
+    body = style_body(source_id, intro="none", outro="none", captions={**CLASSIC, "source": "own"})
+    started = client.post("/api/style/preview", json={"part": "captions", "style": body})
+    assert finished(client, started.json()["id"])["status"] == "ready"
+    assert [line.text for line in app.state.engine.renderer.requests[-1].captions] == [
+        "what the F***, really"
+    ]

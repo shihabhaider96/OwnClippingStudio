@@ -55,7 +55,11 @@ describe('momentClient', () => {
     await findMoments('auto', 'fast', true)
     await changeMoment('m1', { first: 1, last: 3 })
     expect(fetch.mock.calls.map((call) => [call[0], call[1].method, call[1].body])).toEqual([
-      ['/api/moments/find', 'POST', '{"language":"auto","quality":"fast","allow_download":true}'],
+      [
+        '/api/moments/find',
+        'POST',
+        '{"language":"auto","quality":"fast","allow_download":true,"fresh":false}',
+      ],
       ['/api/moments/m1', 'PATCH', '{"first":1,"last":3}'],
     ])
   })

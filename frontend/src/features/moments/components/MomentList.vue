@@ -5,6 +5,7 @@ import { MOMENT_CATEGORIES, type Moment, type MomentCategory } from '@/core/api/
 import type { MomentSentence } from '@/core/api/momentClient'
 import ChipSelector from '@/core/design-system/components/ChipSelector.vue'
 import SectionHeader from '@/core/design-system/components/SectionHeader.vue'
+import SwitchField from '@/core/design-system/components/SwitchField.vue'
 import TextButton from '@/core/design-system/components/TextButton.vue'
 import MomentCard from './MomentCard.vue'
 
@@ -22,6 +23,8 @@ const props = defineProps<{
   videoSeconds: number
   /** Sentences of the video, for "Adjust". */
   sentences: MomentSentence[]
+  /** "Show more moments" is on (the score limit is lowered). */
+  showMore?: boolean
   /** Disables every change. */
   disabled?: boolean
 }>()
@@ -37,11 +40,17 @@ const emit = defineEmits<{
   (e: 'play', range: { startMs: number; endMs: number }): void
   /** A card opens its adjuster, which needs the sentences. */
   (e: 'needSentences'): void
+  /** "Show more moments" was switched. */
+  (e: 'showMore', enabled: boolean): void
   /** A moment gets a new first and last sentence. */
   (e: 'apply', id: string, first: number, last: number): void
 }>()
 
 const { t } = useI18n()
+
+/** The strong moments and, below them, the ones that are shown with less confidence. */
+const strong = computed(() => props.moments.filter((moment) => !moment.lowConfidence))
+const possible = computed(() => props.moments.filter((moment) => moment.lowConfidence))
 
 /** The moment being adjusted, or `null`. */
 const adjusting = ref<string | null>(null)
@@ -88,8 +97,8 @@ function apply(id: string, first: number, last: number): void {
         {{ t('moments.list.selectNone') }}
       </TextButton>
     </div>
-    <ul class="moment-list__cards">
-      <li v-for="moment in moments" :key="moment.id">
+    <ul v-if="strong.length > 0" class="moment-list__cards">
+      <li v-for="moment in strong" :key="moment.id">
         <MomentCard
           :moment="moment"
           :video-seconds="videoSeconds"
@@ -103,6 +112,35 @@ function apply(id: string, first: number, last: number): void {
         />
       </li>
     </ul>
+    <section v-if="possible.length > 0" class="moment-list__possible">
+      <SectionHeader
+        :level="3"
+        :title="t('moments.list.possibleTitle')"
+        :description="t('moments.list.possibleDescription')"
+      />
+      <ul class="moment-list__cards">
+        <li v-for="moment in possible" :key="moment.id">
+          <MomentCard
+            :moment="moment"
+            :video-seconds="videoSeconds"
+            :sentences="sentences"
+            :adjusting="adjusting === moment.id"
+            :disabled="disabled"
+            @toggle="emit('toggle', moment.id, $event)"
+            @play="emit('play', $event)"
+            @adjust="adjust(moment.id, $event)"
+            @apply="(first, last) => apply(moment.id, first, last)"
+          />
+        </li>
+      </ul>
+    </section>
+    <SwitchField
+      :model-value="showMore ?? false"
+      :label="t('moments.list.showMore')"
+      :hint="t('moments.list.showMoreHint')"
+      :disabled="disabled"
+      @update:model-value="emit('showMore', $event)"
+    />
   </div>
 </template>
 
@@ -116,6 +154,11 @@ function apply(id: string, first: number, last: number): void {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.moment-list__possible {
+  display: grid;
+  gap: var(--space-3);
 }
 
 .moment-list__cards {

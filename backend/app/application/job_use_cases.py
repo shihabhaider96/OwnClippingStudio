@@ -22,7 +22,8 @@ from app.application.moment_use_cases import clip_extras
 from app.application.preview_ports import ClipSettingsRepository
 from app.application.source_ports import SourceRepository
 from app.application.style_ports import StyleRepository
-from app.domain.captions import video_key
+from app.domain.bad_words import mask_lines
+from app.domain.captions import CaptionLine, Captions, video_key
 from app.domain.clip_settings import clips_of, whole_seconds
 from app.domain.clip_style import ClipStyle
 from app.domain.disk_estimate import DiskEstimate, estimate_job, find_shortage
@@ -165,7 +166,7 @@ class StartJob:
                     job_id=job_id,
                     position=number,
                     clip=clip,
-                    captions=words.lines_of(number) if words else (),
+                    captions=self._visible(words, number) if words else (),
                     hook_text=extras[number - 1][0],
                     cold_open=extras[number - 1][1],
                 )
@@ -175,6 +176,13 @@ class StartJob:
         self._jobs.create(job)
         self._worker.enqueue(job.id)
         return job
+
+    def _visible(self, words: Captions, number: int) -> tuple[CaptionLine, ...]:
+        """The lines of a clip as burned in: offensive words masked unless shown on purpose."""
+        lines = words.lines_of(number)
+        if not self._app_settings.hide_bad_words():
+            return lines
+        return mask_lines(lines, words.unmasked_of(number))
 
     def _check_space(self, estimate: DiskEstimate) -> None:
         """Refuse the job when the drives are too full."""

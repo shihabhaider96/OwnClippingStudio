@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from app.domain.caption_settings import CaptionLanguage
 from app.domain.captions import CaptionLine
 from app.domain.clip_settings import OutputMode
 from app.domain.clip_style import ClipStyle
@@ -249,6 +250,18 @@ class AppSettingsRepository(Protocol):
 
     def set_keep_downloads(self, value: bool) -> None:
         """Change "Keep downloaded videos"."""
+
+    def my_language(self) -> CaptionLanguage:
+        """The language Find moments and captions start with ("My videos are usually in")."""
+
+    def set_my_language(self, value: CaptionLanguage) -> None:
+        """Change "My videos are usually in"."""
+
+    def hide_bad_words(self) -> bool:
+        """Whether offensive words are masked in captions; on by default."""
+
+    def set_hide_bad_words(self, value: bool) -> None:
+        """Change "Hide bad words in captions"."""
 
 
 class EventPublisher(Protocol):

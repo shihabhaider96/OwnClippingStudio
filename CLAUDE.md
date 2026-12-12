@@ -227,9 +227,11 @@ Status: ⬜ Not started · 🟡 In progress · ✅ Done
 
 ## 10. Project Status (update after every task)
 
-**Current task:** none; Task 11 is done. Open: Urdu moments were all rejected by the final score (see the Task 11
-report), which needs a decision and better Urdu test videos.
-**Last completed work:** Task 11 Find moments, real run finished after a power cut (2026-12-12): English link and
+**Current task:** none; the Find moments fixes are done (see the "Fix" report). Open: short or calm Urdu videos
+may still give only one moment.
+**Last completed work:** Find moments fixes (2026-12-12): never-empty list with "Possible moments" and "Show more",
+fair review scoring (change on the first score), repeatable results (`moment_results`, seed 0), `my_language` and
+`hide_bad_words` app settings, bad word masking, `length_seconds`. Before that: Task 11 Find moments, real run finished after a power cut (2026-12-12): English link and
 Urdu files searched, clips made with AI hook, cold open and captions; models are in `F:\OwnClipping\Data\models`.
 **Overall state:** The app is complete and runs. Frontend and backend lint, type-check, tests, build and
 `story:build` pass. Export still uses the processor. Open limitations are listed in README.md.
@@ -341,6 +343,9 @@ Urdu files searched, clips made with AI hook, cold open and captions; models are
   cold open in front. Frontend: `core/api/momentClient.ts`, `features/moments` (`momentsStore`, `MomentsSetup`,
   components), `CheckField`, `--color-category-*` tokens; `TimelineRange` takes `describe`, `SourcePreview`
   seeks with `endSeconds`.
+
+- Fix, Find moments: `domain/bad_words.py` masks at output only (job start copy, style preview); captions keep real
+  text and per-clip `unmasked`. Bump `PROMPT_VERSION` in `moment_prompt.py` when prompts change, or old results are reused.
 
 ### Important notes for the next task
 - Find moments: never load the language model while whisper is running (4 GB card). Keep prompts, JSON schema and

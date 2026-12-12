@@ -2,6 +2,72 @@
 
 Task reports, newest first.
 
+## Fix: Find moments (from the Task 11 report)  (2026-12-12)
+
+### Summary
+Six fixes. The list is never empty, Urdu candidates are no longer all rejected, the same video gives the same
+moments, "My videos are usually in" sets the default language, bad words are masked in captions and the `.srt`,
+and result cards show the real clip length.
+
+### What was implemented
+1. **Never empty:** if nothing reaches the limit (55), the best up to 5 appear under "Possible moments (lower
+   confidence)", not ticked. "Show more moments" lowers the limit to 35 (`PUT /api/moments/show-more`).
+2. **Urdu scoring.** Diagnosis (real model, 220 s file): the second check gave the SAME answer for four different
+   candidates (score 45, "not self-contained", a nonsense title). It was a hard multi-field task with a free 0-100
+   "be strict" score and no link to the first pass, so the model fell back to a default; the 20-point
+   not-self-contained penalty and the sound mix then gave 33-36. Fix: one language-agnostic instruction, the review
+   sees "First score: N" and answers only a change of -30..+30 on that same scale, the penalty is 10, and the
+   search prompt says calm talks with one clear useful idea may score 70+.
+3. **Repeatable:** temperature 0 and a fixed seed; the result is stored per video, quality and language
+   (`moment_results`, migration 0009, tied to `PROMPT_VERSION`). "Search again" sends `fresh` and uses another
+   seed and temperature 0.4 on purpose.
+4. **My language:** app setting `my_language` (Settings > My videos), default for Find moments (new videos) and
+   for captions. Auto hearing Hindi shows "Is this Urdu? Choose Urdu for Urdu script."
+5. **Hide bad words** (setting, default on): word lists in `domain/bad_word_lists.py` (English, Urdu, Hindi,
+   romanised) and `domain/bad_words.py`. Masking happens at output (burned captions, `.srt`, style preview); the
+   editor keeps the real text and lists masked words with "Show f***" / "Hide word" (`POST
+   /api/captions/clips/{n}/uncensor`).
+6. **Real length:** `ClipJobResponse.length_seconds` uses the style timeline (cold open, intro, outro); cards use it.
+
+### Real results (test backend, Urdu files read in place, "Better", language Urdu)
+| File | Before | After |
+|---|---|---|
+| 220 s | 3-4 candidates at 33-36, all rejected | 61, 59, 58 shown (94 s) |
+| 383 s lecture | all rejected | 1 moment, 72 (225 s) |
+Same video asked again: identical moments in 0.2 s without the model. "Search again" on the 220 s file gave
+different moments (60, 59) in 78 s.
+
+### Files created
+`backend/app/domain/bad_word_lists.py`, `bad_words.py`, migration `0009_moment_results.sql`,
+`tests/test_bad_words.py`, `tests/test_moment_prompt.py`, `frontend/src/features/settings/components/PreferencesSection.vue` (+ story).
+
+### Files changed
+Moment domain/prompt/service/judging/use cases/repository/llama_server, captions domain/use cases/repository/API,
+job use cases (masking), app settings (repository, API, schemas), style preview, `runtime.py`; frontend clients
+(`momentClient`, `captionClient`, `jobClient`), `momentsStore`, `appSettingsStore`, `styleStore`, `captionStore`,
+`MomentList`, `MomentSearchPanel`, `MomentsSetup`, `CaptionEditorPanel/Dialog`, `SettingsButton`, `StyleView`,
+`ResultsView`, `en.json`, fixtures, stories, tests.
+
+### Design decisions
+The review answers a change, not a fresh score, so both passes share one scale. Masking is output-only so the
+person never loses the real words. The kept result is invalidated by `PROMPT_VERSION`.
+
+### How to test
+Find moments on an Urdu file: expect 1-3 moments with scores in the 50s-70s; search twice for the same list;
+"Search again" for a new one. Settings > My videos: change language and the bad-word switch. In captions, type a
+rude word and check the clip, the `.srt` and "Show" in the editor.
+
+### Known issues / limitations
+The 383 s lecture gives only 1 moment (little self-contained speech). A real rendered clip's ffprobe length was
+not re-measured; `length_seconds` is checked by tests against the style timeline. Word lists are not exhaustive.
+
+### Suggested commit message
+```
+fix: find moments - never empty, fair Urdu scoring, repeatable results, my language, hide bad words, real clip length
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+```
+
 ## Task 11: Find moments  (2026-12-12)
 
 ### Summary

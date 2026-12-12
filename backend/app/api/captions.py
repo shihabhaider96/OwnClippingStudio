@@ -10,10 +10,17 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.api.clip_settings import SettingsRepoDep
-from app.api.jobs import CaptionRepoDep, RuntimeDep, StyleRepoDep
-from app.api.schemas import CaptionEditBody, CaptionsResponse, ErrorBody, ErrorResponse
+from app.api.jobs import CaptionRepoDep, RuntimeDep, StyleRepoDep, get_app_settings_repository
+from app.api.schemas import (
+    CaptionEditBody,
+    CaptionsResponse,
+    ErrorBody,
+    ErrorResponse,
+    UncensorBody,
+)
 from app.api.source import RepositoryDep
 from app.application.caption_use_cases import CaptionActions
+from app.application.job_ports import AppSettingsRepository
 from app.application.moment_use_cases import SavedWords
 from app.domain.caption_job import CaptionError, CaptionErrorCode
 
@@ -44,10 +51,13 @@ def get_caption_actions(
     styles: StyleRepoDep,
     captions: CaptionRepoDep,
     runtime: RuntimeDep,
+    app_settings: Annotated[AppSettingsRepository, Depends(get_app_settings_repository)],
 ) -> CaptionActions:
     """The caption use cases around the app's stores and caption job."""
     words = SavedWords(runtime.moments.tools.transcripts)
-    return CaptionActions(sources, clip_settings, styles, captions, runtime.captions, words)
+    return CaptionActions(
+        sources, clip_settings, styles, captions, runtime.captions, words, app_settings
+    )
 
 
 ActionsDep = Annotated[CaptionActions, Depends(get_caption_actions)]
@@ -81,6 +91,12 @@ def own_captions(actions: ActionsDep) -> CaptionsResponse:
 def edit_line(number: int, body: CaptionEditBody, actions: ActionsDep) -> CaptionsResponse:
     """Change, add or delete one line of a clip."""
     return CaptionsResponse.from_domain(actions.edit(number, body.index, body.text, body.start_ms))
+
+
+@router.post("/clips/{number}/uncensor", response_model=CaptionsResponse)
+def uncensor_word(number: int, body: UncensorBody, actions: ActionsDep) -> CaptionsResponse:
+    """Show an offensive word in one clip, or mask it again."""
+    return CaptionsResponse.from_domain(actions.uncensor(number, body.word, body.show))
 
 
 @router.get("/events")

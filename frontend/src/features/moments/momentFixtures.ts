@@ -14,6 +14,7 @@ export const storyMoment: Moment = {
   firstWords: 'So this is something I have never told anyone',
   selected: true,
   hasColdOpen: true,
+  lowConfidence: false,
 }
 
 /** A second, unticked moment of another kind. */
@@ -56,6 +57,7 @@ export const unsearched: MomentsData = {
     { name: 'language', sizeBytes: 2_590_430_368 },
   ],
   onCard: true,
+  showMore: false,
 }
 
 /** A running search. */
@@ -75,4 +77,14 @@ export const foundData: MomentsData = {
   spoken: 'en',
   moments: [storyMoment, tipMoment],
   downloads: [],
+}
+
+/** A weak moment, listed only because nothing was strong enough. */
+export const possibleMoment: Moment = {
+  ...tipMoment,
+  id: 'm3',
+  score: 41,
+  selected: false,
+  lowConfidence: true,
+  title: 'A calm point about patience',
 }

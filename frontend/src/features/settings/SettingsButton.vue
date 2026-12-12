@@ -3,9 +3,11 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import IconButton from '@/core/design-system/components/IconButton.vue'
 import ModalDialog from '@/core/design-system/components/ModalDialog.vue'
+import { useAppSettingsStore } from '@/features/app-settings/appSettingsStore'
 import { useHealthStore } from '@/features/health/healthStore'
 import FoldersSection from './components/FoldersSection.vue'
 import GraphicsSection from './components/GraphicsSection.vue'
+import PreferencesSection from './components/PreferencesSection.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import { useSettingsStore } from './settingsStore'
 import { useStorageStore } from './storageStore'
@@ -14,6 +16,7 @@ import { useStorageStore } from './storageStore'
 const { t } = useI18n()
 const health = useHealthStore()
 const store = useSettingsStore()
+const appSettings = useAppSettingsStore()
 const storage = useStorageStore()
 
 const open = ref(false)
@@ -23,6 +26,7 @@ function show(): void {
   open.value = true
   void store.open()
   void storage.open()
+  void appSettings.load()
 }
 
 /** Closes the panel; a running folder move carries on without it. */
@@ -53,6 +57,14 @@ function hide(): void {
     :close-label="t('settings.close')"
     @close="hide"
   >
+    <PreferencesSection
+      :my-language="appSettings.myLanguage"
+      :hide-bad-words="appSettings.hideBadWords"
+      :saving="appSettings.saving"
+      :failed="appSettings.failed"
+      @language="appSettings.setMyLanguage($event)"
+      @hide-bad-words="appSettings.setHideBadWords($event)"
+    />
     <FoldersSection
       :folders="storage.folders"
       :changing="storage.changing"

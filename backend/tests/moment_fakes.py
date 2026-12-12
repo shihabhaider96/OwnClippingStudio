@@ -22,6 +22,7 @@ from app.domain.source import SourceError
 from app.infrastructure.moment_repository import (
     SqliteMomentRepository,
     SqliteRateRepository,
+    SqliteResultRepository,
     SqliteTranscriptRepository,
 )
 from tests.job_fakes import Engine, FakeAudio, FakeModel
@@ -149,7 +150,8 @@ def default_answer(system: str, user: str) -> str:
         return json.dumps({"moments": [picks(numbers[0], numbers[0] + 4)]})
     inside = user.split("CLIP START")[1].split("CLIP END")[0]
     chosen = [int(n) for n in _SENTENCE_NUMBER.findall(inside)]
-    return json.dumps({**picks(chosen[0], chosen[-1]), "self_contained": True})
+    review = {**picks(chosen[0], chosen[-1]), "summary": "Summary", "change": 0}
+    return json.dumps({**review, "self_contained": True})
 
 
 class FakeLanguageModel:
@@ -161,14 +163,18 @@ class FakeLanguageModel:
         self.asked: list[tuple[str, str, bool]] = []
         self.opened = 0
         self.closed = 0
+        self.variations: list[int] = []
         self.error: StepFailedError | None = None
 
     @contextmanager
-    def open(self, paths: ModelPaths, cancel: CancelToken) -> Iterator[FakeLanguageModel]:
+    def open(
+        self, paths: ModelPaths, cancel: CancelToken, variation: int = 0
+    ) -> Iterator[FakeLanguageModel]:
         """One loaded model."""
         if self.error:
             raise self.error
         self.opened += 1
+        self.variations.append(variation)
         try:
             yield self
         finally:
@@ -242,6 +248,7 @@ def make_search(engine: Engine, slot: HeavySlot) -> Search:
             language_model=model,
             replays=replays,
             rates=SqliteRateRepository(database),
+            results=SqliteResultRepository(database),
             on_card=lambda: False,
         ),
         slot,

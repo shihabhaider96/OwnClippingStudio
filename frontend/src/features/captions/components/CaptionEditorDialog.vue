@@ -18,6 +18,10 @@ const props = defineProps<{
     text: string,
     startMs: number,
   ) => Promise<boolean>
+  /** "Hide bad words in captions" is on. */
+  hideBadWords?: boolean
+  /** Shows (`true`) or masks again one offensive word; resolves to true when it was stored. */
+  uncensor?: (clipNumber: number, word: string, show: boolean) => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
@@ -58,6 +62,8 @@ watch(
       :clips="clips"
       :error="error"
       :save="save"
+      :hide-bad-words="hideBadWords"
+      :uncensor="uncensor"
       @close="emit('close')"
     />
   </dialog>

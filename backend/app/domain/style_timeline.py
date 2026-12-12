@@ -42,6 +42,16 @@ class StyleTimeline:
         )
 
 
+def finished_length_ms(
+    style: ClipStyle, clip_seconds: float, cold_open_seconds: float = 0.0
+) -> int:
+    """Length of the finished file: the clip, the cold open in front of it and the style's cards.
+
+    The same sum the renderer uses, so a result card can show the real length.
+    """
+    return StyleTimeline.of(style, round((clip_seconds + cold_open_seconds) * 1000)).total_ms
+
+
 def _card_ms(spec: TemplateSpec) -> int:
     """How much a template adds to the length."""
     return spec.duration_ms if spec.kind is TemplateKind.CARD else 0

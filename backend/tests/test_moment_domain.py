@@ -29,6 +29,7 @@ from app.domain.moments import (
     merge_candidates,
     overlap_share,
     rank,
+    reranked,
     span_ms,
 )
 from app.domain.sentences import Sentence, split_sentences, tidy_words
@@ -176,6 +177,52 @@ def test_the_ranking_shows_at_most_twenty_and_preselects_at_most_ten() -> None:
     ranked = rank(moments)
     assert len(ranked) == 20
     assert sum(m.selected for m in ranked) == 10
+
+
+def test_the_list_is_never_empty_when_nothing_reaches_the_limit() -> None:
+    moments = [moment(str(n), n * 30_000, n * 30_000 + 20_000, 30 + n) for n in range(8)]
+    ranked = rank(moments)
+    assert [m.id for m in ranked] == ["7", "6", "5", "4", "3"]
+    assert all(m.lower_confidence and not m.selected for m in ranked)
+
+
+def test_possible_moments_still_never_overlap_and_an_empty_search_stays_empty() -> None:
+    echoes = [
+        moment("a", 0, 20_000, 40),
+        moment("b", 5_000, 25_000, 39),
+        moment("c", 90_000, 110_000, 38),
+    ]
+    assert [m.id for m in rank(echoes)] == ["a", "c"]
+    assert rank([]) == []
+
+
+def test_possible_moments_only_appear_when_nothing_reaches_the_limit() -> None:
+    moments = [moment("good", 0, 20_000, 60), moment("weak", 100_000, 120_000, 40)]
+    ranked = rank(moments)
+    assert [(m.id, m.lower_confidence) for m in ranked] == [("good", False)]
+
+
+def test_show_more_lowers_the_limit() -> None:
+    moments = [moment("good", 0, 20_000, 60), moment("middle", 100_000, 120_000, 40)]
+    assert [m.id for m in rank(moments, show_more=True)] == ["good", "middle"]
+    assert not any(m.lower_confidence for m in rank(moments, show_more=True))
+
+
+def test_changing_the_limit_keeps_ticks_and_edits_of_moments_that_stay() -> None:
+    moments = [moment("good", 0, 20_000, 60), moment("middle", 100_000, 120_000, 40)]
+    shown = [replace(m, selected=True, hook="Mine") for m in rank(moments)]
+    again = reranked(shown, moments, show_more=True)
+    assert [(m.id, m.selected, m.hook) for m in again] == [
+        ("good", True, "Mine"),
+        ("middle", False, "middle"),
+    ]
+
+
+def test_a_moment_that_becomes_possible_keeps_the_tick_the_person_gave_it() -> None:
+    moments = [moment("middle", 100_000, 120_000, 40)]
+    shown = [replace(m, selected=True) for m in rank(moments, show_more=True)]
+    again = reranked(shown, moments, show_more=False)
+    assert [(m.id, m.selected, m.lower_confidence) for m in again] == [("middle", True, True)]
 
 
 def test_heatmap_entries_that_make_no_sense_are_ignored() -> None:

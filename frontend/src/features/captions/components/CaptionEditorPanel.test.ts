@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { createAppI18n } from '@/i18n'
-import { writtenCaptions } from '../captionFixtures'
+import { maskedClips, writtenCaptions } from '../captionFixtures'
 import CaptionEditorPanel from './CaptionEditorPanel.vue'
 
 /** Mounts the editor over two written clips. */
@@ -70,5 +70,31 @@ describe('CaptionEditorPanel', () => {
     await flushPromises()
     expect(save).toHaveBeenCalledWith(1, 0, '', 0)
     expect(wrapper.find('input').exists()).toBe(true)
+  })
+
+  it('lists masked words and shows or hides one on request', async () => {
+    const uncensor = vi.fn().mockResolvedValue(true)
+    const wrapper = mount(CaptionEditorPanel, {
+      props: {
+        titleId: 't',
+        clips: maskedClips,
+        save: vi.fn(),
+        hideBadWords: true,
+        uncensor,
+      },
+      global: { plugins: [createAppI18n()] },
+    })
+    await button(wrapper, 'Show f***').trigger('click')
+    expect(uncensor).toHaveBeenCalledWith(1, 'fuck', true)
+    await button(wrapper, 'Hide bastard').trigger('click')
+    expect(uncensor).toHaveBeenCalledWith(1, 'bastard', false)
+  })
+
+  it('shows no masked words when the switch is off', () => {
+    const wrapper = mount(CaptionEditorPanel, {
+      props: { titleId: 't', clips: maskedClips, save: vi.fn(), hideBadWords: false },
+      global: { plugins: [createAppI18n()] },
+    })
+    expect(wrapper.find('.caption-editor__masked').exists()).toBe(false)
   })
 })

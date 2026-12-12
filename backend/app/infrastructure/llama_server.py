@@ -30,7 +30,11 @@ logger = logging.getLogger(__name__)
 _HOST = "127.0.0.1"
 CONTEXT_TOKENS = 8192
 _ANSWER_TOKENS = 1200
-_TEMPERATURE = 0.2
+# The same transcript must give the same moments: no randomness and one fixed seed. "Search again"
+# asks for another variation on purpose, which adds a little randomness with a seed of its own.
+_FIXED_SEED = 20_241_204
+_TEMPERATURE = 0.0
+_VARIATION_TEMPERATURE = 0.4
 _SECOND_TRY_TEMPERATURE = 0.6
 # Loading 2.6 GB from a slow disk can take a while.
 _START_TIMEOUT_SECONDS = 180
@@ -56,13 +60,27 @@ def build_server_command(paths: ModelPaths, port: int, key: str, *, on_card: boo
     ]
 
 
+def sampling(*, again: bool, variation: int) -> tuple[float, int]:
+    """The temperature and the seed of one question.
+
+    Variation 0 is the repeatable search. A higher one (Search again) uses another seed and some
+    freedom. An unusable first answer is asked once more with more freedom and the same seed.
+    """
+    seed = _FIXED_SEED + variation
+    if again:
+        return _SECOND_TRY_TEMPERATURE, seed
+    return (_VARIATION_TEMPERATURE if variation else _TEMPERATURE), seed
+
+
 def build_request(
-    system: str, user: str, schema: Mapping[str, Any], *, again: bool
+    system: str, user: str, schema: Mapping[str, Any], *, again: bool, variation: int = 0
 ) -> dict[str, Any]:
     """The question as the server's chat endpoint wants it; the answer's shape is enforced."""
+    temperature, seed = sampling(again=again, variation=variation)
     return {
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "temperature": _SECOND_TRY_TEMPERATURE if again else _TEMPERATURE,
+        "temperature": temperature,
+        "seed": seed,
         "max_tokens": _ANSWER_TOKENS,
         # Answer directly instead of "thinking" first, which takes many times longer.
         "chat_template_kwargs": {"enable_thinking": False},
@@ -84,9 +102,16 @@ class LlamaSession:
     """One running model server."""
 
     def __init__(
-        self, paths: ModelPaths, scratch: Path, cancel: CancelToken, *, on_card: bool
+        self,
+        paths: ModelPaths,
+        scratch: Path,
+        cancel: CancelToken,
+        *,
+        on_card: bool,
+        variation: int = 0,
     ) -> None:
         """Remember how to start; the server starts with `start`."""
+        self._variation = variation
         self._paths = paths
         self._scratch = scratch
         self._cancel = cancel
@@ -127,7 +152,7 @@ class LlamaSession:
             StepFailedError: `model_failed`.
             Cancelled: when stopped.
         """
-        request = build_request(system, user, schema, again=again)
+        request = build_request(system, user, schema, again=again, variation=self._variation)
         try:
             return self._post(request, cancel)
         except StepFailedError:
@@ -227,10 +252,16 @@ class LlamaLanguageModel:
         self._use_card = use_card
 
     @contextmanager
-    def open(self, paths: ModelPaths, cancel: CancelToken) -> Iterator[LlamaSession]:
-        """A loaded model for one search."""
+    def open(
+        self, paths: ModelPaths, cancel: CancelToken, variation: int = 0
+    ) -> Iterator[LlamaSession]:
+        """A loaded model for one search; `variation` 0 is the repeatable one."""
         session = LlamaSession(
-            paths, self._scratch_dir() / "moments", cancel, on_card=self._use_card()
+            paths,
+            self._scratch_dir() / "moments",
+            cancel,
+            on_card=self._use_card(),
+            variation=variation,
         )
         try:
             session.start()
